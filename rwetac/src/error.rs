@@ -10,7 +10,7 @@ use std::fmt;
 
 
 //Not sure if we need it
-enum ErrorKind{
+pub enum ErrorKind{
     Lexical(LexicalError),
     Parse(ParserError),
     Type(TypeError),
@@ -23,11 +23,12 @@ enum Severity{
 }
 
 struct Diagnostic{
-    severity: Severity,
+    severity: Severity, //we keeep only warning and error 
     primary_span: Span,
     message: String,
-    secondary_span: Span,
+    secondary_span: Option<Span>, //option becouse not all the error might need it 
     suggestion: Option<String>,
+    kind : ErrorKind, 
 }
 
 impl Display for Diagnostic{
@@ -38,3 +39,15 @@ impl Display for Diagnostic{
         write!(f, "{}", self.message)
     }
 }
+impl Display for ErrorKind{
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        /*match(self){
+            Lexical(LexicalError),
+            Parse(ParserError),
+            Type(TypeError),
+            Resolve(ResolveError),
+        }*/
+        
+        write!(f, "{}", self.message)
+    } 
+} 

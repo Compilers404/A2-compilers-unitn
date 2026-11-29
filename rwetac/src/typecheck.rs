@@ -833,7 +833,8 @@ impl Typechecker {
                         span: expr.span.clone(),
                     });
                 }
-            }
+            },
+                ExpressionKind::Error => todo!()
         };
         Ok(e)
     }

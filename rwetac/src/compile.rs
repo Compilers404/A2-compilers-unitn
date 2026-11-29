@@ -25,7 +25,7 @@ use crate::typecheck::Typechecker;
 use crate::wtac;
 use crate::wtac::wtac_gen::WtacGen;
 use anyhow::Context;
-
+use crate :: error:: ErrorKind; 
 /// Compiles a single `.eta` source file.
 ///
 /// Runs each phase in order, stopping early if `stage` is not [`Stage::Codegen`].
@@ -51,10 +51,14 @@ pub fn compile(
     count: bool,
     facts: Option<FactsRequest>,
     src: &Path,
+
 ) -> anyhow::Result<()> {
     info!(file = %src.to_str().unwrap(), "Starting compilation");
     let input = fs::read_to_string(src)
         .with_context(|| format!("Failed to read source file {}", src.display()))?;
+    
+        let error_vec : Vec<ErrorKind> = Vec :: new();      
+    
     let lexer = lexer::Lexer::new(&input);
 
     let file_name = src
