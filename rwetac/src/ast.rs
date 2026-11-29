@@ -63,6 +63,7 @@ pub enum ExpressionKind {
     Subscript(Box<Expression>, Box<Expression>),
     /// Field access on a record (e.g. `p.x`).
     Dot(Box<Expression>, String),
+    Error,
 }
 
 /// An expression node with source span information.

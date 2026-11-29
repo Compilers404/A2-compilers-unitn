@@ -19,3 +19,4 @@ pub mod typecheck;
 pub mod types;
 pub mod util;
 pub mod wtac;
+pub mod error;
