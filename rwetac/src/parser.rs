@@ -11,7 +11,7 @@
 //! at the top level (e.g. `foo(` vs `foo:`).
 
 use core::panic;
-use std::fmt;
+use std::{fmt, vec};
 
 use crate::lexer::Lexer;
 use crate::types::Type;
@@ -90,6 +90,7 @@ fn asi_hint(found: &Token) -> &'static str {
 pub struct Parser<'a> {
     lexer: PeekMoreIterator<Lexer<'a>>,
     input_length: usize,
+    pub errors: Vec<ParserError>,
 }
 
 impl<'a> Parser<'a> {
@@ -99,6 +100,7 @@ impl<'a> Parser<'a> {
         Parser {
             lexer: lexer.peekmore(),
             input_length: len,
+            errors:Vec::new(),
         }
     }
 
@@ -190,40 +192,96 @@ impl<'a> Parser<'a> {
         }
     }
 
+    pub fn sync_declaration(&mut self){
+        while !self.is_eof(){
+            match self.peek() {
+                Token::Semicolon => {
+                    self.consume();
+                    return
+                }
+
+                _ => {self.consume();},
+            }
+        }
+    }
+
     /// Entry point: parses the full token stream into a [`Program`].
     // #[instrument(name="Parsing",
     // skip(self))]
-    pub fn parse(&mut self) -> PResult<Program> {
+    pub fn parse(&mut self) -> Program {
         self.parse_program()
     }
 
-    pub fn parse_program(&mut self) -> PResult<Program> {
+    pub fn parse_program(&mut self) -> Program {
         let mut decls = Vec::new();
+
         while !self.is_eof() {
-            let decl = self.parse_declaration()?;
+            // If there is an error, pushes and break
+            let decl = self.parse_declaration();
+
             decls.push(decl);
-            // Semcolons automatically added by Lexer
-            self.expect(Token::Semicolon)?;
+
+            // Semicolons automatically added by Lexer
+            if let Err(e) = self.expect(Token::Semicolon) {
+                    self.errors.push(e);
+                    break;
+            }
         }
 
-        Ok(Program { decls })
+        Program {decls}
     }
 
-    fn parse_declaration(&mut self) -> PResult<Declaration> {
+    fn parse_declaration(&mut self) -> Declaration {
         match self.peek() {
             Token::Var(_) => {
                 let decl = match self.peek_n(1) {
-                    Token::LParen => Declaration::FunDecl(self.parse_function()?),
-                    _ => Declaration::Global(self.parse_variable_declaration()?),
+                    Token::LParen => {
+                        match self.parse_function(){
+                            Ok(f)=> Declaration::FunDecl(f),
+                            Err(e)=>{
+                                self.errors.push(e);
+                                self.sync_declaration();
+                                self.parse_declaration()
+                            }
+                        }
+                    },
+                    _ => {
+                        match self.parse_variable_declaration(){
+                            Ok(v)=> Declaration::Global(v),
+                            Err(e)=>{
+                                self.errors.push(e);
+                                self.sync_declaration();
+                                self.parse_declaration()
+                            }
+                        }
+                    },
                 };
-                Ok(decl)
+
+                decl
             }
-            Token::Record => Ok(Declaration::RecordDecl(self.parse_record()?)),
-            _ => Err(ParserError::UnexpectedToken(
-                "Not a valid Declaration".to_string(),
-                self.peek().clone(),
-                self.peek_span(),
-            )),
+            Token::Record => {
+                match self.parse_record(){
+                            Ok(r)=> Declaration::RecordDecl(r),
+                            Err(e)=>{
+                                self.errors.push(e);
+                                self.sync_declaration();
+                                self.parse_declaration()
+                            }
+                        }
+            },
+            _ => {
+                let error = ParserError::UnexpectedToken(
+                    "Not a valid Declaration".to_string(),
+                    self.peek().clone(),
+                    self.peek_span(),
+                );
+                self.errors.push(error);
+
+                self.sync_declaration();
+            
+                self.parse_declaration()
+            }
+            ,
         }
     }
 

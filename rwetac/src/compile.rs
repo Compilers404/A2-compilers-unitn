@@ -57,7 +57,7 @@ pub fn compile(
     let input = fs::read_to_string(src)
         .with_context(|| format!("Failed to read source file {}", src.display()))?;
     
-        let error_vec : Vec<ErrorKind> = Vec :: new();      
+    let mut error_vec : Vec<ErrorKind> = Vec::new();      
     
     let lexer = lexer::Lexer::new(&input);
 
@@ -91,11 +91,21 @@ pub fn compile(
     let mut ast = {
         let _parse_span = span!(Level::INFO, "Parsing").entered();
         let mut parser = parser::Parser::new(lexer);
-        parser.parse().map_err(|e| {
+        let program = parser.parse();
+
+        /*map_err(|e| {
             let (line, col) = source_map.get_span_location(e.span());
             anyhow::anyhow!("Parsing failed at {}:{}. {}", line, col, e)
-        })?
+        })?*/
+
+        for error in parser.errors{
+            error_vec.push(ErrorKind::Parse(error));
+        }
+
+        program
+
     };
+
     if stage == Stage::Parse {
         println!("{:?}", ast);
         return Ok(());

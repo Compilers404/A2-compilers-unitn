@@ -22,7 +22,7 @@ enum Severity{
     Warning,
 }
 
-struct Diagnostic{
+pub struct Diagnostic{
     severity: Severity, //we keeep only warning and error 
     primary_span: Span,
     message: String,
@@ -39,15 +39,32 @@ impl Display for Diagnostic{
         write!(f, "{}", self.message)
     }
 }
-impl Display for ErrorKind{
+
+// The Display trait won't work, ove this logic to compile.rs
+/* impl Display for ErrorKind{
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        /*match(self){
-            Lexical(LexicalError),
-            Parse(ParserError),
-            Type(TypeError),
-            Resolve(ResolveError),
-        }*/
+        match(self){
+            Lexical(e) =>write!(f, "Lexical Error"),
+            Parse(e) =>{
+                /*let (line, col) = source_map.get_span_location(e.span());
+                anyhow::anyhow!("Parsing failed at {}:{}. {}", line, col, e)*/
+                write!(f, "Parse Error")
+            },
+            Type(e)=>{
+                let msg = match e {
+                crate::typecheck::TypeError::MismatchedTypes { msg, span, .. }
+                | crate::typecheck::TypeError::Generic { msg, span } => {
+                    let (line, col) = source_map.get_span_location(&span);
+                    format!("Type Error at {}:{}.  {}", line, col, msg)
+                    }
+                };
+                anyhow::anyhow!("Typechecking failed: {}", msg)
+            },
+            Resolve(e)=>{
+                let (line, col) = source_map.get_span_location(&e.span);
+                anyhow::anyhow!("Resolving failed at {}:{}. {}", line, col, e.msg)
+            },
+        }
         
-        write!(f, "{}", self.message)
     } 
-} 
+} */
