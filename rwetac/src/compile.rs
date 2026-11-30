@@ -12,9 +12,12 @@ use anyhow::Ok;
 use std::fs;
 use std::io::BufWriter;
 use std::path::Path;
+use std::println;
 use tracing::{Level, info, span};
 
 use crate::emitter;
+use crate::error::Diagnostic;
+use crate::error::ErrorKind;
 use crate::lexer;
 use crate::opt::optimizer;
 use crate::parser;
@@ -25,7 +28,6 @@ use crate::typecheck::Typechecker;
 use crate::wtac;
 use crate::wtac::wtac_gen::WtacGen;
 use anyhow::Context;
-use crate :: error:: ErrorKind; 
 /// Compiles a single `.eta` source file.
 ///
 /// Runs each phase in order, stopping early if `stage` is not [`Stage::Codegen`].
@@ -51,14 +53,13 @@ pub fn compile(
     count: bool,
     facts: Option<FactsRequest>,
     src: &Path,
-
 ) -> anyhow::Result<()> {
     info!(file = %src.to_str().unwrap(), "Starting compilation");
     let input = fs::read_to_string(src)
         .with_context(|| format!("Failed to read source file {}", src.display()))?;
-    
-    let mut error_vec : Vec<ErrorKind> = Vec::new();      
-    
+
+    let mut error_vec: Vec<Diagnostic> = Vec::new();
+
     let lexer = lexer::Lexer::new(&input);
 
     let file_name = src
@@ -98,13 +99,24 @@ pub fn compile(
             anyhow::anyhow!("Parsing failed at {}:{}. {}", line, col, e)
         })?*/
 
-        for error in parser.errors{
-            error_vec.push(ErrorKind::Parse(error));
+        for error in parser.errors {
+            let (line, col) = source_map.get_span_location(&error.span());
+            error_vec.push(Diagnostic {
+                severity: crate::error::Severity::Error,
+                primary_span: (line, col),
+                message: error.to_string(),
+                secondary_span: None,
+                suggestion: None,
+                kind: ErrorKind::Parse(error),
+            });
         }
 
         program
-
     };
+
+    for error in error_vec {
+        print!("{}", error);
+    }
 
     if stage == Stage::Parse {
         println!("{:?}", ast);

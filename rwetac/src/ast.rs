@@ -137,7 +137,7 @@ pub enum StatementKind {
     Compound(Block),
 
     /// An `if` statement with an optional `else` branch.
-    If {    
+    If {
         guard: Expression,
         then_br: Box<Statement>,
         else_br: Option<Box<Statement>>,
@@ -212,6 +212,8 @@ pub enum Declaration {
     FunDecl(Function),
     /// A record type definition.
     RecordDecl(Record),
+    /// An error
+    Error,
 }
 
 /// The root node of the AST, representing an entire source file.

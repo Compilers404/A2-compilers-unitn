@@ -197,6 +197,7 @@ impl Typechecker {
             }
             Declaration::FunDecl(function) => self.typecheck_fun(function),
             Declaration::RecordDecl(rec) => self.check_record_cycles(rec),
+            Declaration::Error => Ok(()),
         }
     }
 
@@ -406,8 +407,9 @@ impl Typechecker {
             let stmt_t = self.typecheck_statement(s, ret_t)?;
             if stmt_t != StatementType::Unit {
                 return Err(TypeError::Generic {
-                    msg: "This statement always returns, so the statements after it are unreachable"
-                        .to_string(),
+                    msg:
+                        "This statement always returns, so the statements after it are unreachable"
+                            .to_string(),
                     span: s.span.clone(),
                 });
             }
@@ -833,8 +835,8 @@ impl Typechecker {
                         span: expr.span.clone(),
                     });
                 }
-            },
-                ExpressionKind::Error => todo!()
+            }
+            ExpressionKind::Error => todo!(),
         };
         Ok(e)
     }

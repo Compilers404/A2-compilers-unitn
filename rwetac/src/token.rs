@@ -6,25 +6,30 @@
 //!
 //! Line comments start with `//` and are also skipped.
 
-use logos::Logos;
+use logos::{Logos, Span};
 use std::fmt;
 use unescaper;
-#[derive(Default, Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum LexicalError {
-    #[default]
-    InvalidToken,
+    InvalidToken(Span),
+}
+
+impl Default for LexicalError {
+    fn default() -> Self {
+        LexicalError::InvalidToken(0..0)
+    }
 }
 
 impl From<()> for LexicalError {
     fn from(_: ()) -> Self {
-        LexicalError::InvalidToken
+        LexicalError::InvalidToken(0..0)
     }
 }
 
 impl fmt::Display for LexicalError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            LexicalError::InvalidToken => write!(f, "invalid token"),
+            LexicalError::InvalidToken(_) => write!(f, "invalid token"),
         }
     }
 }
@@ -136,6 +141,7 @@ pub enum Token {
     Newline,
     #[end]
     Eof,
+    Error,
 }
 
 impl fmt::Display for Token {

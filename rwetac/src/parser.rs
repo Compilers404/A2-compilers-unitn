@@ -16,7 +16,10 @@ use std::{fmt, vec};
 use crate::lexer::Lexer;
 use crate::types::Type;
 use crate::util::Merge;
-use crate::{ast::*, token::Token};
+use crate::{
+    ast::*,
+    token::{LexicalError, Token},
+};
 use logos::Span;
 use peekmore::PeekMore;
 use peekmore::PeekMoreIterator;
@@ -100,7 +103,7 @@ impl<'a> Parser<'a> {
         Parser {
             lexer: lexer.peekmore(),
             input_length: len,
-            errors:Vec::new(),
+            errors: Vec::new(),
         }
     }
 
@@ -116,7 +119,8 @@ impl<'a> Parser<'a> {
     /// Panics if called at EOF.
     fn consume(&mut self) -> (Token, Span) {
         match self.lexer.next() {
-            Some(s_tok) => s_tok.unwrap(),
+            Some(Ok(s_tok)) => s_tok,
+            Some(Err(LexicalError::InvalidToken(span))) => (Token::Error, span),
             None => panic!("Consume called on EOF"),
         }
     }
@@ -127,7 +131,8 @@ impl<'a> Parser<'a> {
     fn peek(&mut self) -> &Token {
         match self.lexer.peek() {
             Some(Ok(tok)) => &tok.0,
-            _ => &Token::Eof,
+            Some(Err(_)) => &Token::Error,
+            None => &Token::Eof,
         }
     }
 
@@ -137,7 +142,8 @@ impl<'a> Parser<'a> {
     fn peek_span(&mut self) -> logos::Span {
         match self.lexer.peek() {
             Some(Ok(tok)) => tok.1.clone(),
-            _ => logos::Span {
+            Some(Err(LexicalError::InvalidToken(span))) => span.clone(),
+            None => logos::Span {
                 start: self.input_length,
                 end: self.input_length,
             },
@@ -151,7 +157,8 @@ impl<'a> Parser<'a> {
     fn peek_n(&mut self, n: usize) -> Token {
         match self.lexer.peek_nth(n) {
             Some(Ok(tok)) => tok.0.clone(),
-            _ => Token::Eof,
+            Some(Err(_)) => Token::Error,
+            None => Token::Eof,
         }
     }
 
@@ -164,7 +171,8 @@ impl<'a> Parser<'a> {
     /// Returns [`ParserError::UnexpectedToken`] upon failure.
     fn expect(&mut self, kind: Token) -> PResult<Span> {
         let (tok, span) = match self.lexer.next() {
-            Some(s_tok) => s_tok.unwrap(),
+            Some(Ok(s_tok)) => s_tok,
+            Some(Err(LexicalError::InvalidToken(span))) => (Token::Error, span),
             None => (
                 Token::Eof,
                 Span {
@@ -192,15 +200,17 @@ impl<'a> Parser<'a> {
         }
     }
 
-    pub fn sync_declaration(&mut self){
-        while !self.is_eof(){
+    pub fn sync_declaration(&mut self) {
+        while !self.is_eof() {
             match self.peek() {
                 Token::Semicolon => {
                     self.consume();
-                    return
+                    return;
                 }
 
-                _ => {self.consume();},
+                _ => {
+                    self.consume();
+                }
             }
         }
     }
@@ -216,58 +226,53 @@ impl<'a> Parser<'a> {
         let mut decls = Vec::new();
 
         while !self.is_eof() {
-            // If there is an error, pushes and break
             let decl = self.parse_declaration();
-
+            let is_err = matches!(decl, Declaration::Error);
             decls.push(decl);
 
-            // Semicolons automatically added by Lexer
-            if let Err(e) = self.expect(Token::Semicolon) {
+            // Semicolons automatically added by Lexer; sync_declaration already consumed it on error
+            if !is_err {
+                if let Err(e) = self.expect(Token::Semicolon) {
                     self.errors.push(e);
-                    break;
+                    self.sync_declaration();
+                }
             }
         }
 
-        Program {decls}
+        Program { decls }
     }
 
     fn parse_declaration(&mut self) -> Declaration {
         match self.peek() {
             Token::Var(_) => {
                 let decl = match self.peek_n(1) {
-                    Token::LParen => {
-                        match self.parse_function(){
-                            Ok(f)=> Declaration::FunDecl(f),
-                            Err(e)=>{
-                                self.errors.push(e);
-                                self.sync_declaration();
-                                self.parse_declaration()
-                            }
+                    Token::LParen => match self.parse_function() {
+                        Ok(f) => Declaration::FunDecl(f),
+                        Err(e) => {
+                            self.errors.push(e);
+                            self.sync_declaration();
+                            Declaration::Error
                         }
                     },
-                    _ => {
-                        match self.parse_variable_declaration(){
-                            Ok(v)=> Declaration::Global(v),
-                            Err(e)=>{
-                                self.errors.push(e);
-                                self.sync_declaration();
-                                self.parse_declaration()
-                            }
+                    _ => match self.parse_variable_declaration() {
+                        Ok(v) => Declaration::Global(v),
+                        Err(e) => {
+                            self.errors.push(e);
+                            self.sync_declaration();
+                            Declaration::Error
                         }
                     },
                 };
 
                 decl
             }
-            Token::Record => {
-                match self.parse_record(){
-                            Ok(r)=> Declaration::RecordDecl(r),
-                            Err(e)=>{
-                                self.errors.push(e);
-                                self.sync_declaration();
-                                self.parse_declaration()
-                            }
-                        }
+            Token::Record => match self.parse_record() {
+                Ok(r) => Declaration::RecordDecl(r),
+                Err(e) => {
+                    self.errors.push(e);
+                    self.sync_declaration();
+                    Declaration::Error
+                }
             },
             _ => {
                 let error = ParserError::UnexpectedToken(
@@ -276,12 +281,9 @@ impl<'a> Parser<'a> {
                     self.peek_span(),
                 );
                 self.errors.push(error);
-
                 self.sync_declaration();
-            
-                self.parse_declaration()
+                Declaration::Error
             }
-            ,
         }
     }
 

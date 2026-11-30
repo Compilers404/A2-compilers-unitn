@@ -80,7 +80,13 @@ impl<'input> Iterator for Lexer<'input> {
             let next_item = self.token_stream.next(); // unwrap Result<(Token, Span), _>
             match next_item {
                 Some((token_res, span)) => {
-                    let token = token_res.ok()?;
+                    let token = match token_res {
+                        Ok(tok) => tok,
+                        Err(_) => {
+                            self.last_tok = Token::Error;
+                            return Some(Err(LexicalError::InvalidToken(span)));
+                        }
+                    };
 
                     // One last semicolon before eof if newline was omitted
                     if token == Token::Eof && self.last_tok != Token::Eof {

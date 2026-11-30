@@ -7,6 +7,7 @@ pub mod architecture {}
 pub mod ast;
 pub mod compile;
 pub mod emitter;
+pub mod error;
 pub mod lexer;
 pub mod opt;
 pub mod parser;
@@ -19,4 +20,3 @@ pub mod typecheck;
 pub mod types;
 pub mod util;
 pub mod wtac;
-pub mod error;
