@@ -62,7 +62,7 @@ impl fmt::Display for ParserError {
 impl std::error::Error for ParserError {}
 
 /// Convenience alias for parser results.
-type PResult<T> = Result<T, ParserError>;
+type PResult<T> = Result<T, ()>;
 
 /// The lexer turns newlines into semicolons, so a [`Token::Semicolon`] found
 /// where something else was expected nearly always means a line was broken in
@@ -310,7 +310,12 @@ impl<'a> Parser<'a> {
         while *self.peek() != Token::RBrace && !self.is_eof() {
             let names_spans = self.parse_sep_list_comma(Token::Colon, |p| p.expect_id())?;
             self.expect(Token::Colon)?;
-            let (ty, span_ty) = self.parse_type()?;
+            let (ty, span_ty) = match self.parse_type(){
+                Ok(a)=> a,
+                Err(_)=>{
+                    self.sync_members();
+                }
+            };
             // match names with type
             for (name, span) in names_spans {
                 members.push(MemberDecl {
@@ -387,18 +392,26 @@ impl<'a> Parser<'a> {
             Token::TBool => Type::Bool,
             Token::Var(name) => Type::Record(name),
             _ => {
-                return Err(ParserError::UnexpectedToken(
+                
+                self.errors.push(ParserError::UnexpectedToken(
                     "Should be type".to_string(),
                     t,
-                    span,
-                ));
+                    span,));
+
+                return Err(());
             }
         };
         Ok((ty, span))
     }
 
     fn parse_type(&mut self) -> PResult<(Type, Span)> {
-        let (mut ty, span_ty) = self.parse_prim_type()?;
+        let (mut ty, span_ty) = match self.parse_prim_type(){
+            Ok(a)=> a,
+            Err(_)=> {
+                //todo()
+                
+            },
+        };
         // Parse array type
         let mut end_span = span_ty.clone();
         while let Token::LBrack = self.peek() {
