@@ -40,7 +40,7 @@ impl fmt::Display for ResolveError {
 
 impl std::error::Error for ResolveError {}
 
-type ResolveResult = Result<(), ResolveError>;
+type ResolveResult =  (); //Result<(), ResolveError>;
 
 /// An entry in the [`StackMap`], recording the unique name assigned to an identifier.
 #[derive(Debug)]
@@ -172,6 +172,7 @@ pub struct Resolver {
     pub scope_map: StackMap,
     // Local to this resolver, so renaming is reproducible across runs.
     next_id: usize,
+    pub errors: Vec<ResolveError>
 }
 
 impl Default for Resolver {
@@ -185,6 +186,7 @@ impl Resolver {
         Resolver {
             scope_map: StackMap::new(),
             next_id: 0,
+            errors: Vec::new(),
         }
     }
 
@@ -197,7 +199,7 @@ impl Resolver {
     ///
     /// Returns a [`ResolveError`] if a variable is used before declaration,
     /// or if a name is declared twice in the same scope.
-    pub fn resolve(&mut self, p: &mut Program) -> ResolveResult {
+    pub fn resolve(&mut self, p: &mut Program)  {
         // Add length function here
         self.scope_map.add(
             "length".to_string(),
@@ -208,9 +210,11 @@ impl Resolver {
         );
         p.decls
             .iter()
-            .try_for_each(|d| self.resolve_only_top_level(d))?;
+            .for_each(|d| self.resolve_only_top_level(d));
+
         debug!(scope_map = %self.scope_map, "Resolved Top Level");
-        p.decls.iter_mut().try_for_each(|d| self.resolve_decl(d))
+
+        p.decls.iter_mut().for_each(|d| self.resolve_decl(d))
     }
 
     /// Registers top-level function and record names without resolving their bodies.
@@ -219,7 +223,7 @@ impl Resolver {
             Declaration::Global(_) => (),
             Declaration::FunDecl(fun) => match self.scope_map.find(&fun.name) {
                 Some(_) => {
-                    return Err(ResolveError {
+                    self.errors.push(ResolveError {
                         msg: format!("Function {} was already defined", fun.name),
                         span: fun.span.clone(),
                     });
@@ -234,7 +238,7 @@ impl Resolver {
             },
             Declaration::RecordDecl(record) => match self.scope_map.find(&record.tag) {
                 Some(_) => {
-                    return Err(ResolveError {
+                    self.errors.push(ResolveError {
                         msg: format!("Record {} was already defined", record.tag),
                         span: record.span.clone(),
                     });
@@ -249,7 +253,6 @@ impl Resolver {
             },
             Declaration::Error => {}
         }
-        Ok(())
     }
 
     /// Resolves a single declaration (global, function, or record).
@@ -257,7 +260,7 @@ impl Resolver {
         match decl {
             Declaration::Global(vd) => match self.scope_map.find_curr(&vd.name) {
                 Some(entry) => {
-                    return Err(ResolveError {
+                    self.errors.push(ResolveError {
                         msg: format!("Global {} already exists! Entry : {:?}", vd.name, entry),
                         span: vd.span.clone(),
                     });
@@ -270,36 +273,33 @@ impl Resolver {
                     },
                 ),
             },
-            Declaration::FunDecl(fun) => self.resolve_function(fun)?,
-            Declaration::RecordDecl(record) => self.resolve_record(record)?,
+            Declaration::FunDecl(fun) => self.resolve_function(fun),
+            Declaration::RecordDecl(record) => self.resolve_record(record),
             Declaration::Error => {}
         }
-        Ok(())
     }
 
     /// Resolves a function: opens a new scope, renames parameters, then resolves the body.
     pub fn resolve_function(&mut self, fun: &mut Function) -> ResolveResult {
         self.scope_map.push();
         for p in &mut fun.params {
-            *p = self.add_local_var(p, &fun.span)?
+            *p = self.add_local_var(p, &fun.span)
         }
         self.scope_map.push(); // Scope for body
         fun.body
             .stmts
             .iter_mut()
-            .try_for_each(|s| self.resolve_stmt(s))?;
+            .for_each(|s| self.resolve_stmt(s));
         self.scope_map.pop(); // body
         self.scope_map.pop(); // parameters
-        Ok(())
     }
 
     /// Resolves a record declaration.
     pub fn resolve_record(&mut self, rec: &mut Record) -> ResolveResult {
         let resolve_member = |_m| {
             //  I do not think we need to do anything here
-            Ok(())
         };
-        rec.members.iter_mut().try_for_each(resolve_member)
+        rec.members.iter_mut().for_each(resolve_member)
     }
 
     /// Adds a local variable to the current scope with a fresh unique name.
@@ -307,10 +307,10 @@ impl Resolver {
     /// # Errors
     ///
     /// Returns a [`ResolveError`] if the name already exists in the current scope.
-    fn add_local_var(&mut self, name: &str, span: &logos::Span) -> Result<String, ResolveError> {
+    fn add_local_var(&mut self, name: &str, span: &logos::Span) -> String {
         // Check if var is already defined
         if self.scope_map.find_curr(name).is_some() {
-            return Err(ResolveError {
+            self.errors.push(ResolveError {
                 msg: format!("Duplicate Variable {} found!", name),
                 span: span.clone(),
             });
@@ -325,7 +325,7 @@ impl Resolver {
                 global: false,
             },
         );
-        Ok(unique_name)
+        unique_name
     }
 
     /// Resolves a local variable declaration, including its initializer if present.
@@ -334,47 +334,45 @@ impl Resolver {
     /// so `x: int = x` refers to an outer `x`, not itself.
     fn resolve_local_var_declaration(&mut self, vd: &mut VarDeclaration) -> ResolveResult {
         if let Some(e) = vd.init.as_mut() {
-            self.resolve_expr(e)?
+            self.resolve_expr(e)
         }
-        let unique_name = self.add_local_var(&vd.name, &vd.span)?;
+        let unique_name = self.add_local_var(&vd.name, &vd.span);
         vd.name = unique_name;
-        Ok(())
     }
 
     /// Resolves the left-hand side of an assignment.
     pub fn resolve_lval(&mut self, lval: &mut LVal) -> ResolveResult {
         match lval {
             LVal::V(vd) => {
-                self.resolve_local_var_declaration(vd)?;
+                self.resolve_local_var_declaration(vd);
             }
-            LVal::E(e) => self.resolve_expr(e)?,
+            LVal::E(e) => self.resolve_expr(e),
         }
-        Ok(())
     }
 
     /// Resolves a statement, opening new scopes for compound blocks.
     pub fn resolve_stmt(&mut self, s: &mut Statement) -> ResolveResult {
         match &mut s.kind {
             StatementKind::LocalDecl(vd) if vd.dims.is_empty() => {
-                self.resolve_local_var_declaration(vd)?;
+                self.resolve_local_var_declaration(vd);
             }
             // Array decl
             StatementKind::LocalDecl(vd) => {
-                self.resolve_local_var_declaration(vd)?;
+                self.resolve_local_var_declaration(vd);
 
-                vd.dims.iter_mut().try_for_each(|e_opt| {
+                vd.dims.iter_mut().for_each(|e_opt| {
                     if let Some(e) = e_opt {
                         self.resolve_expr(e)
                     } else {
-                        Ok(())
+                        return;
                     }
-                })?;
+                });
             }
-            StatementKind::Return(es) => es.iter_mut().try_for_each(|e| self.resolve_expr(e))?,
+            StatementKind::Return(es) => es.iter_mut().for_each(|e| self.resolve_expr(e)),
             StatementKind::Assign { lhs, rhs } => {
-                rhs.iter_mut().try_for_each(|e| self.resolve_expr(e))?;
+                rhs.iter_mut().for_each(|e| self.resolve_expr(e));
                 lhs.iter_mut()
-                    .try_for_each(|lval| self.resolve_lval(lval))?;
+                    .for_each(|lval| self.resolve_lval(lval));
             }
             StatementKind::Compound(block) => {
                 // New Scope
@@ -382,7 +380,7 @@ impl Resolver {
                 block
                     .stmts
                     .iter_mut()
-                    .try_for_each(|s| self.resolve_stmt(s))?;
+                    .for_each(|s| self.resolve_stmt(s));
                 self.scope_map.pop();
             }
             StatementKind::If {
@@ -390,32 +388,31 @@ impl Resolver {
                 then_br,
                 else_br,
             } => {
-                self.resolve_expr(guard)?;
-                self.resolve_stmt(then_br)?;
+                self.resolve_expr(guard);
+                self.resolve_stmt(then_br);
                 if let Some(els) = else_br.as_mut() {
-                    self.resolve_stmt(els)?;
+                    self.resolve_stmt(els);
                 }
             }
             StatementKind::While { guard, body } => {
-                self.resolve_expr(guard)?;
-                self.resolve_stmt(body)?;
+                self.resolve_expr(guard);
+                self.resolve_stmt(body);
             }
             StatementKind::Procedure { name, args } => {
                 // Check name
                 let pos_entry = self.scope_map.find(name);
                 match pos_entry {
                     None => {
-                        return Err(ResolveError {
+                        self.errors.push(ResolveError {
                             msg: format!("Procedure {} not declared!", name),
                             span: s.span.clone(),
                         });
                     }
                     Some(entry) => *name = entry.unique_name.clone(),
                 }
-                args.iter_mut().try_for_each(|e| self.resolve_expr(e))?;
+                args.iter_mut().for_each(|e| self.resolve_expr(e));
             }
         }
-        Ok(())
     }
 
     /// Resolves an expression, replacing variable names with their unique names.
@@ -427,38 +424,38 @@ impl Resolver {
             ExpressionKind::Var(x) => match self.scope_map.find(x) {
                 Some(entry) => *x = entry.unique_name.clone(),
                 None => {
-                    return Err(ResolveError {
+                    self.errors.push(ResolveError {
                         msg: format!("Undefined Variable {} found!", x),
                         span: e.span.clone(),
                     });
                 }
             },
-            ExpressionKind::ArrayLit(es) => es.iter_mut().try_for_each(|e| self.resolve_expr(e))?,
+            ExpressionKind::ArrayLit(es) => es.iter_mut().for_each(|e| self.resolve_expr(e)),
             ExpressionKind::Binary(_, e1, e2) => {
-                self.resolve_expr(e1)?;
-                self.resolve_expr(e2)?
+                self.resolve_expr(e1);
+                self.resolve_expr(e2)
             }
-            ExpressionKind::Unary(_, e) => self.resolve_expr(e)?,
+            ExpressionKind::Unary(_, e) => self.resolve_expr(e),
             ExpressionKind::Subscript(e, e1) => {
-                self.resolve_expr(e)?;
-                self.resolve_expr(e1)?;
+                self.resolve_expr(e);
+                self.resolve_expr(e1);
             }
-            ExpressionKind::Dot(e, _) => self.resolve_expr(e)?,
+            ExpressionKind::Dot(e, _) => self.resolve_expr(e),
             ExpressionKind::Call { name, args } => {
                 let pos_entry = self.scope_map.find(name);
                 match pos_entry {
                     None => {
-                        return Err(ResolveError {
+                        self.errors.push(ResolveError {
                             msg: format!("Function {} was not declared!", name),
                             span: e.span.clone(),
                         });
                     }
                     Some(entry) => *name = entry.unique_name.clone(),
                 }
-                args.iter_mut().try_for_each(|e| self.resolve_expr(e))?;
+                args.iter_mut().for_each(|e| self.resolve_expr(e));
             }
+            ExpressionKind::Error => (),
             _ => (),
         }
-        Ok(())
     }
 }

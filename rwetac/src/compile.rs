@@ -92,31 +92,11 @@ pub fn compile(
     let mut ast = {
         let _parse_span = span!(Level::INFO, "Parsing").entered();
         let mut parser = parser::Parser::new(lexer);
-        let program = parser.parse();
-
-        /*map_err(|e| {
+        parser.parse().map_err(|e| {
             let (line, col) = source_map.get_span_location(e.span());
             anyhow::anyhow!("Parsing failed at {}:{}. {}", line, col, e)
-        })?*/
-
-        for error in parser.errors {
-            let (line, col) = source_map.get_span_location(&error.span());
-            error_vec.push(Diagnostic {
-                severity: crate::error::Severity::Error,
-                primary_span: (line, col),
-                message: error.to_string(),
-                secondary_span: None,
-                suggestion: None,
-                kind: ErrorKind::Parse(error),
-            });
-        }
-
-        program
+        })?
     };
-
-    for error in error_vec {
-        print!("{}", error);
-    }
 
     if stage == Stage::Parse {
         println!("{:?}", ast);
@@ -129,11 +109,30 @@ pub fn compile(
 
         let _resolve_span = span!(Level::INFO, "Resolving").entered();
         let mut resolver = Resolver::new();
-        resolver.resolve(&mut ast).map_err(|e| {
+        resolver.resolve(&mut ast);
+
+        for error in resolver.errors {
+            let (line, col) = source_map.get_span_location(&error.span);
+            error_vec.push(Diagnostic {
+                severity: crate::error::Severity::Error,
+                primary_span: (line, col),
+                message: error.to_string(),
+                secondary_span: None,
+                suggestion: None,
+                kind: ErrorKind::Resolve(error),
+            });
+        }
+        
+
+        for error in error_vec {
+            print!("{}", error);
+        }
+
+        /*.map_err(|e| {
             let (line, col) = source_map.get_span_location(&e.span);
 
             anyhow::anyhow!("Resolving failed at {}:{}. {}", line, col, e.msg)
-        })?;
+        })?;*/
     }
     crate::log_separator!("Typechecking");
 
