@@ -17,6 +17,7 @@ pub enum Type {
     /// A placeholder type used for wildcard patterns (`_`) and empty array
     /// literals (`{}`). Resolved during typechecking.
     Unknown,
+    Error,
 
     /// A product of multiple types, used to represent multiple return values
     /// from functions (e.g. `foo() : int, bool` returns a `Tuple { elems: [Int, Bool] }`)
@@ -47,6 +48,7 @@ impl fmt::Display for Type {
             Type::Int => write!(f, "int"),
             Type::Bool => write!(f, "bool"),
             Type::Unknown => write!(f, "unknown"),
+            Type::Error => write!(f, "<error>"),
             Type::Tuple { elems } => {
                 let t = format!(
                     "({})",
@@ -111,6 +113,9 @@ pub fn get_size(t: &Type) -> usize {
         Type::FunType { .. } | Type::Tuple { .. } | Type::Unknown => {
             panic!("Internal Error: Function, Tuple Types and Unknown have no size")
         }
+        Type::Error => {
+            panic!("Internal Error: Function, Tuple, Unknown and Error types have no size")
+        }
     }
 }
 
@@ -126,6 +131,9 @@ pub fn get_align(t: &Type) -> usize {
         Type::Bool => 4,
         Type::FunType { .. } | Type::Tuple { .. } | Type::Unknown => {
             panic!("Internal Error: Function, Tuple Types and Unknown have no alignment")
+        }
+        Type::Error => {
+            panic!("Internal Error: Function, Tuple, Unknown and Error types have no alignment")
         }
     }
 }
