@@ -57,7 +57,8 @@ impl StatementType {
 }
 
 /// An error produced during typechecking.
-#[derive(Debug)]
+#[derive(Debug, Clone)] //Clone permette a typecheck() di tenere tutti gli errori in 
+//self.errors: Vec<TypeError> e allo stesso tempo mantenere la firma pubblica Result<(), TypeError> compatibile con compile.rs
 pub enum TypeError {
     /// A type mismatch where the expected type is known.
     MismatchedTypes {
@@ -68,7 +69,13 @@ pub enum TypeError {
     /// A general type error without a single expected type.
     Generic { msg: String, span: logos::Span },
 }
-
+impl TypeError {
+    pub fn span(&self) -> &logos::Span {
+        match self {
+            TypeError::MismatchedTypes { span, .. } | TypeError::Generic { span, .. } => span,
+        }
+    }
+}
 impl std::fmt::Display for TypeError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -91,6 +98,7 @@ type TypeResult = Result<(), TypeError>;
 /// pre-registered.
 pub struct Typechecker {
     pub symtab: SymbolTable,
+    pub errors: Vec<TypeError>,
 }
 
 impl Default for Typechecker {
@@ -112,9 +120,14 @@ impl Typechecker {
             ret_type: vec![Type::Int],
         };
         symtab.add_fun("length".to_string(), length_f_type, true);
-        Typechecker { symtab }
+        Typechecker {
+            symtab,
+            errors: Vec::new(),
+        }
     }
-
+    fn emit(&mut self, err: TypeError) {
+        self.errors.push(err);
+    }
     /// Entry point: typechecks an entire program.
     ///
     /// First registers all top-level names, then checks each declaration body.
@@ -1005,4 +1018,13 @@ fn is_lval(l: &LVal) -> bool {
 /// Returns `true` if the type is an array type.
 pub fn is_arr(t: &Type) -> bool {
     matches!(t, Type::Array { .. })
+}
+/// Returns `true` if `t` is `Type::Error` or contains `Type::Error`.
+fn is_error(t: &Type) -> bool {
+    match t {
+        Type::Error => true,
+        Type::Array { elem_type } => is_error(elem_type),
+        Type::Tuple { elems } => elems.iter().any(is_error),
+        _ => false,
+    }
 }
