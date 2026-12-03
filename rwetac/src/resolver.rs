@@ -251,7 +251,6 @@ impl Resolver {
                     },
                 ),
             },
-            Declaration::Error => {}
         }
     }
 
@@ -275,7 +274,6 @@ impl Resolver {
             },
             Declaration::FunDecl(fun) => self.resolve_function(fun),
             Declaration::RecordDecl(record) => self.resolve_record(record),
-            Declaration::Error => {}
         }
     }
 

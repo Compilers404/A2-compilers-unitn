@@ -210,7 +210,6 @@ impl Typechecker {
             }
             Declaration::FunDecl(function) => self.typecheck_fun(function),
             Declaration::RecordDecl(rec) => self.check_record_cycles(rec),
-            Declaration::Error => Ok(()),
         }
     }
 

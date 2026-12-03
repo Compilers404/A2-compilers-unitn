@@ -92,17 +92,32 @@ pub fn compile(
     let mut ast = {
         let _parse_span = span!(Level::INFO, "Parsing").entered();
         let mut parser = parser::Parser::new(lexer);
-        parser.parse().map_err(|e| {
-            let (line, col) = source_map.get_span_location(e.span());
-            anyhow::anyhow!("Parsing failed at {}:{}. {}", line, col, e)
-        })?
+        let program = parser.parse();
+
+        for error in parser.errors {
+            let (line, col) = source_map.get_span_location(&error.span());
+            error_vec.push(Diagnostic {
+                severity: crate::error::Severity::Error,
+                primary_span: (line, col),
+                message: error.to_string(),
+                secondary_span: None,
+                suggestion: None,
+                kind: ErrorKind::Parse(error),
+            });
+        }
+
+        program
     };
 
+    
     if stage == Stage::Parse {
+        for error in &error_vec {
+            print!("{}", error);
+        }
         println!("{:?}", ast);
         return Ok(());
     }
-
+    
     // Resolve variables and check for duplicates
     {
         crate::log_separator!("Resolving");
@@ -124,7 +139,7 @@ pub fn compile(
         }
         
 
-        for error in error_vec {
+        for error in &error_vec {
             print!("{}", error);
         }
 
@@ -135,7 +150,7 @@ pub fn compile(
         })?;*/
     }
     crate::log_separator!("Typechecking");
-
+    
     // Typecheck
     let _tcheck_span = span!(Level::INFO, "Typecheck").entered();
 
@@ -152,15 +167,20 @@ pub fn compile(
     })?;
 
     drop(_tcheck_span);
-
     if stage == Stage::Validate {
         return Ok(());
+    }
+    
+    let error_count = error_vec.len();
+    if error_count > 0 {
+        let error_count = error_vec.len();
+        anyhow::bail!("Compilation failed with {} errors", error_count);
     }
 
     crate::log_separator!("IR Generation");
     // Wtac generation
     let _wtac_span = span!(Level::INFO, "IR").entered();
-
+    
     let mut wgen = WtacGen::new(typechecker);
 
     let w_ast = wgen.generate(ast);

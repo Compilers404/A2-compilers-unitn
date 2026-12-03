@@ -248,9 +248,6 @@ impl WtacGen {
                     v: val,
                 }
             }
-            ast::Declaration::Error => {
-                panic!("Internal Error: Should not be called on Error Declaration")
-            }
         }
     }
 

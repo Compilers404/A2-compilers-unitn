@@ -212,8 +212,6 @@ pub enum Declaration {
     FunDecl(Function),
     /// A record type definition.
     RecordDecl(Record),
-    /// An error
-    Error,
 }
 
 /// The root node of the AST, representing an entire source file.

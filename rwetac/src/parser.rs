@@ -62,7 +62,7 @@ impl fmt::Display for ParserError {
 impl std::error::Error for ParserError {}
 
 /// Convenience alias for parser results.
-type PResult<T> = Result<T, ()>;
+type PResult<T> = Result<T, ParserError>;
 
 /// The lexer turns newlines into semicolons, so a [`Token::Semicolon`] found
 /// where something else was expected nearly always means a line was broken in
@@ -185,6 +185,7 @@ impl<'a> Parser<'a> {
             return Ok(span);
         }
         let error_msg = format!("Expected {:?}{}", kind, asi_hint(&tok));
+        //self.errors.push(ParserError::UnexpectedToken(error_msg.clone(), tok.clone(), span.clone()));
         Err(ParserError::UnexpectedToken(error_msg, tok, span))
     }
 
@@ -226,13 +227,15 @@ impl<'a> Parser<'a> {
         let mut decls = Vec::new();
 
         while !self.is_eof() {
-            let decl = self.parse_declaration();
-            let is_err = matches!(decl, Declaration::Error);
-            decls.push(decl);
-
-            // Semicolons automatically added by Lexer; sync_declaration already consumed it on error
-            if !is_err {
-                if let Err(e) = self.expect(Token::Semicolon) {
+            match self.parse_declaration() {
+                Ok(decl) => {
+                    decls.push(decl);
+                    if let Err(e) = self.expect(Token::Semicolon) {
+                        self.errors.push(e);
+                        self.sync_declaration();
+                    }
+                }
+                Err(e) => {
                     self.errors.push(e);
                     self.sync_declaration();
                 }
@@ -242,48 +245,18 @@ impl<'a> Parser<'a> {
         Program { decls }
     }
 
-    fn parse_declaration(&mut self) -> Declaration {
+    fn parse_declaration(&mut self) -> PResult<Declaration> {
         match self.peek() {
-            Token::Var(_) => {
-                let decl = match self.peek_n(1) {
-                    Token::LParen => match self.parse_function() {
-                        Ok(f) => Declaration::FunDecl(f),
-                        Err(e) => {
-                            self.errors.push(e);
-                            self.sync_declaration();
-                            Declaration::Error
-                        }
-                    },
-                    _ => match self.parse_variable_declaration() {
-                        Ok(v) => Declaration::Global(v),
-                        Err(e) => {
-                            self.errors.push(e);
-                            self.sync_declaration();
-                            Declaration::Error
-                        }
-                    },
-                };
-
-                decl
-            }
-            Token::Record => match self.parse_record() {
-                Ok(r) => Declaration::RecordDecl(r),
-                Err(e) => {
-                    self.errors.push(e);
-                    self.sync_declaration();
-                    Declaration::Error
-                }
+            Token::Var(_) => match self.peek_n(1) {
+                Token::LParen => Ok(Declaration::FunDecl(self.parse_function()?)),
+                _ => Ok(Declaration::Global(self.parse_variable_declaration()?)),
             },
-            _ => {
-                let error = ParserError::UnexpectedToken(
-                    "Not a valid Declaration".to_string(),
-                    self.peek().clone(),
-                    self.peek_span(),
-                );
-                self.errors.push(error);
-                self.sync_declaration();
-                Declaration::Error
-            }
+            Token::Record => Ok(Declaration::RecordDecl(self.parse_record()?)),
+            _ => Err(ParserError::UnexpectedToken(
+                "Not a valid Declaration".to_string(),
+                self.peek().clone(),
+                self.peek_span(),
+            )),
         }
     }
 
@@ -294,7 +267,7 @@ impl<'a> Parser<'a> {
         let (tag, span_name) = self.expect_id()?;
         self.expect(Token::LBrace)?;
 
-        let members = self.parse_members()?;
+        let members = self.parse_members();
 
         self.expect(Token::RBrace)?;
         Ok(Record {
@@ -304,30 +277,51 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn parse_members(&mut self) -> PResult<Vec<MemberDecl>> {
-        let mut members = Vec::new();
+    fn sync_members(&mut self) {
+        while !self.is_eof() {
+            match self.peek() {
+                Token::Semicolon => {
+                    self.consume();
+                    return;
+                }
+                Token::RBrace => return,
+                _ => {
+                    self.consume();
+                }
+            }
+        }
+    }
+
+    fn parse_member(&mut self) -> PResult<Vec<MemberDecl>> {
         // x, y : int allowed!
+        let names_spans = self.parse_sep_list_comma(Token::Colon, |p| p.expect_id())?;
+        self.expect(Token::Colon)?;
+        let (ty, span_ty) = self.parse_type()?;
+        self.expect(Token::Semicolon)?;
+
+        Ok(names_spans
+            .into_iter()
+            .map(|(name, span)| MemberDecl {
+                name,
+                t: ty.clone(),
+                span: span.merge(&span_ty),
+            })
+            .collect())
+    }
+
+    fn parse_members(&mut self) -> Vec<MemberDecl> {
+        let mut members = Vec::new();
+
         while *self.peek() != Token::RBrace && !self.is_eof() {
-            let names_spans = self.parse_sep_list_comma(Token::Colon, |p| p.expect_id())?;
-            self.expect(Token::Colon)?;
-            let (ty, span_ty) = match self.parse_type(){
-                Ok(a)=> a,
-                Err(_)=>{
+            match self.parse_member() {
+                Ok(mut decls) => members.append(&mut decls),
+                Err(e) => {
+                    self.errors.push(e);
                     self.sync_members();
                 }
-            };
-            // match names with type
-            for (name, span) in names_spans {
-                members.push(MemberDecl {
-                    name,
-                    t: ty.clone(),
-                    span: span.merge(&span_ty),
-                });
             }
-
-            self.expect(Token::Semicolon)?;
         }
-        Ok(members)
+        members
     }
     // sort(a: int[]) { } ratadd(p1:int, q1:int, p2:int, q2:int) : int, int
     // #[instrument(skip(self))]
@@ -336,7 +330,7 @@ impl<'a> Parser<'a> {
         info!("Parsing function {}", name);
         self.expect(Token::LParen)?;
         // Parse params
-        let (params, types) = self.parse_params()?.into_iter().unzip();
+        let (params, types) = self.parse_params().into_iter().unzip();
         self.expect(Token::RParen)?;
         // Check return type
 
@@ -372,46 +366,103 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn parse_params(&mut self) -> PResult<Vec<(String, Type)>> {
-        // let mut params = Vec::new();
-        let ps = |p: &mut Self| {
-            let (name, _span_name) = p.expect_id()?;
-            p.expect(Token::Colon)?;
-            let (t, _) = p.parse_type()?;
-            Ok((name, t))
-        };
-        self.parse_sep_list_comma(Token::RParen, ps)
+    fn sync_param(&mut self) {
+        while !self.is_eof() {
+            match self.peek() {
+                Token::Comma => {
+                    self.consume();
+                    return;
+                }
+                Token::RParen | Token::LBrace => return,
+                _ => {
+                    self.consume();
+                }
+            }
+        }
+    }
+
+    fn parse_params(&mut self) -> Vec<(String, Type)> {
+        let mut params = Vec::new();
+        while !matches!(self.peek(), Token::RParen | Token::LBrace | Token::Eof) {
+            let res = (|| -> PResult<(String, Type)> {
+                let (name, _) = self.expect_id()?;
+                self.expect(Token::Colon)?;
+                let (t, _) = self.parse_type()?;
+                Ok((name, t))
+            })();
+
+            match res {
+                Ok(parm) => {
+                    params.push(parm);
+                    if *self.peek() == Token::Comma {
+                        self.consume();
+                    } else if *self.peek() != Token::RParen {
+                        let tok = self.peek().clone();
+                        let span = self.peek_span();
+                        self.errors.push(ParserError::UnexpectedToken(
+                            "Expected ',' or ')'".to_string(),
+                            tok,
+                            span,
+                        ));
+                        self.sync_param();
+                    }
+                }
+                Err(e) => {
+                    self.errors.push(e);
+                    self.sync_param();
+                }
+            }
+        }
+
+        params
     }
 
     // Only primary types (Used for array declarations)
-    fn parse_prim_type(&mut self) -> PResult<(Type, Span)> {
-        // base type like int
-        let (t, span) = self.consume();
-        let ty = match t {
-            Token::TInt => Type::Int,
-            Token::TBool => Type::Bool,
-            Token::Var(name) => Type::Record(name),
-            _ => {
-                
-                self.errors.push(ParserError::UnexpectedToken(
-                    "Should be type".to_string(),
-                    t,
-                    span,));
-
-                return Err(());
+    fn parse_prim_type(&mut self) -> (Type, Span) {
+        match self.peek() {
+            Token::TInt => {
+                let (_, span) = self.consume();
+                (Type::Int, span)
             }
-        };
-        Ok((ty, span))
+            Token::TBool => {
+                let (_, span) = self.consume();
+                (Type::Bool, span)
+            }
+            Token::Var(_) => {
+                let (Token::Var(name), span) = self.consume() else {
+                    unreachable!()
+                };
+                (Type::Record(name), span)
+            }
+            _ => {
+                let tok = self.peek().clone();
+                let span = self.peek_span();
+                self.errors.push(ParserError::UnexpectedToken(
+                    "Expected a type".to_string(),
+                    tok.clone(),
+                    span.clone(),
+                ));
+                // Don't swallow delimiters that belong to the enclosing construct
+                if !matches!(
+                    tok,
+                    Token::Equal
+                        | Token::Semicolon
+                        | Token::Comma
+                        | Token::RParen
+                        | Token::RBrace
+                        | Token::LBrace
+                        | Token::LBrack
+                        | Token::Eof
+                ) {
+                    self.consume();
+                }
+                (Type::Error, span)
+            }
+        }
     }
 
     fn parse_type(&mut self) -> PResult<(Type, Span)> {
-        let (mut ty, span_ty) = match self.parse_prim_type(){
-            Ok(a)=> a,
-            Err(_)=> {
-                //todo()
-                
-            },
-        };
+        let (mut ty, span_ty) = self.parse_prim_type();
         // Parse array type
         let mut end_span = span_ty.clone();
         while let Token::LBrack = self.peek() {
@@ -424,14 +475,35 @@ impl<'a> Parser<'a> {
         Ok((ty, span_ty.merge(&end_span)))
     }
 
+    fn sync_statement(&mut self) {
+        while !self.is_eof() {
+            match self.peek() {
+                Token::Semicolon => {
+                    self.consume();
+                    return;
+                }
+                Token::RBrace | Token::Else => return,
+                _ => {
+                    self.consume();
+                }
+            }
+        }
+    }
+
     fn parse_block(&mut self) -> PResult<Vec<Statement>> {
         let mut stmts = Vec::new();
         while *self.peek() != Token::RBrace && !self.is_eof() {
-            let stmt = self.parse_statement()?;
-            stmts.push(stmt);
+            match self.parse_statement() {
+                Ok(stmt) => stmts.push(stmt),
+                Err(e) => {
+                    self.errors.push(e);
+                    self.sync_statement();
+                }
+            }
         }
         Ok(stmts)
     }
+
     // len: int = 100
     // 2 n’: int = -1
     // 3 debug: bool = false
@@ -439,14 +511,14 @@ impl<'a> Parser<'a> {
     fn parse_variable_declaration(&mut self) -> PResult<VarDeclaration> {
         let (name, span_name) = self.expect_id()?;
         self.expect(Token::Colon)?;
-        let (base_ty, _span_ty) = self.parse_prim_type()?;
+        let (base_ty, _span_ty) = self.parse_prim_type();
 
         // Check for array dimensions
         let mut dims = Vec::new();
         while *self.peek() == Token::LBrack {
             self.consume(); // [
             let dim_expr = if *self.peek() != Token::RBrack {
-                Some(self.parse_expression(0)?) // parse e.g. 3, n, etc.
+                Some(self.parse_expression(0)) // parse e.g. 3, n, etc.
             } else {
                 None
             };
@@ -466,7 +538,7 @@ impl<'a> Parser<'a> {
         let init = match self.peek() {
             Token::Equal => {
                 self.consume();
-                Some(self.parse_expression(0)?)
+                Some(self.parse_expression(0))
             }
             _ => None,
         };
@@ -507,7 +579,7 @@ impl<'a> Parser<'a> {
                                 let (init, init_span) = match self.peek() {
                                     Token::Equal => {
                                         self.consume();
-                                        let expr = self.parse_expression(0)?;
+                                        let expr = self.parse_expression(0);
                                         let expr_span = expr.span.clone();
                                         (Some(expr), expr_span)
                                     }
@@ -530,9 +602,25 @@ impl<'a> Parser<'a> {
                             // Need to parse equal and rhs
                             self.expect(Token::Equal)?;
                             // Relies on Semicolon
-                            let rhs = self.parse_sep_list_comma(Token::Semicolon, |p| {
-                                p.parse_expression(0)
+                            let mut rhs = self.parse_sep_list_comma(Token::Semicolon, |p| {
+                                Ok(p.parse_expression(0))
                             })?;
+
+                            if rhs.is_empty() {
+                                let tok = self.peek().clone();
+                                let span = self.peek_span();
+                                self.errors.push(ParserError::UnexpectedToken(
+                                    "Expected expression on right-hand side of assignment"
+                                        .to_string(),
+                                    tok,
+                                    span.clone(),
+                                ));
+                                rhs.push(Expression {
+                                    kind: ExpressionKind::Error,
+                                    span,
+                                });
+                            }
+
                             self.expect(Token::Semicolon)?;
                             let span_start = lvals.first().unwrap().span();
                             let span_last = rhs.last().unwrap().span.clone();
@@ -584,7 +672,7 @@ impl<'a> Parser<'a> {
     fn parse_return(&mut self) -> PResult<Statement> {
         let span_key = self.expect(Token::Return)?;
         // Relies on Semicolon
-        let es = self.parse_sep_list_comma(Token::Semicolon, |p| p.parse_expression(0))?;
+        let es = self.parse_sep_list_comma(Token::Semicolon, |p| Ok(p.parse_expression(0)))?;
         self.expect(Token::Semicolon)?;
         let kind = StatementKind::Return(es);
         Ok(Statement {
@@ -601,7 +689,7 @@ impl<'a> Parser<'a> {
                 Ok(decl)
             } else {
                 // Hopefully assignable expression like a var or a[1]
-                let e = p.parse_expression(0)?;
+                let e = p.parse_expression(0);
                 Ok(LVal::E(e))
             }
         };
@@ -613,7 +701,7 @@ impl<'a> Parser<'a> {
     fn parse_local_decl(&mut self) -> PResult<LVal> {
         let (name, span_name) = self.expect_id()?;
         self.expect(Token::Colon)?;
-        let (base_ty, base_span) = self.parse_prim_type()?;
+        let (base_ty, base_span) = self.parse_prim_type();
 
         // Check for array dimensions
         let mut dims = Vec::new();
@@ -621,7 +709,7 @@ impl<'a> Parser<'a> {
         while *self.peek() == Token::LBrack {
             self.consume(); // [
             let dim_expr = if *self.peek() != Token::RBrack {
-                Some(self.parse_expression(0)?) // parse e.g. 3, n, etc.
+                Some(self.parse_expression(0)) // parse e.g. 3, n, etc.
             } else {
                 None
             };
@@ -650,7 +738,7 @@ impl<'a> Parser<'a> {
         debug!("Parsing procedure");
         let (name, span_name) = self.expect_id()?;
         self.expect(Token::LParen)?;
-        let args = self.parse_sep_list_comma(Token::RParen, |p| p.parse_expression(0))?;
+        let args = self.parse_sep_list_comma(Token::RParen, |p| Ok(p.parse_expression(0)))?;
         let span_end = self.expect(Token::RParen)?;
         self.expect(Token::Semicolon)?;
         let kind = StatementKind::Procedure { name, args };
@@ -662,12 +750,23 @@ impl<'a> Parser<'a> {
 
     fn parse_while(&mut self) -> PResult<Statement> {
         let span_key = self.expect(Token::While)?;
-        let guard = self.parse_expression(0)?;
-        // Consume optional semicolon that lexer inserted after single-line condition
-        if *self.peek() == Token::Semicolon {
-            self.consume();
-        }
-        let body = Box::new(self.parse_statement()?);
+
+        let guard = self.parse_guard();
+
+        let body_stmt = match self.parse_statement() {
+            Ok(stmt) => stmt,
+            Err(e) => {
+                self.sync_statement();
+                let span = e.span().clone();
+                self.errors.push(e);
+                Statement {
+                    kind: StatementKind::Compound(Block { stmts: vec![] }),
+                    span,
+                }
+            }
+        };
+
+        let body = Box::new(body_stmt);
         let kind = StatementKind::While { guard, body };
         Ok(Statement {
             kind,
@@ -675,29 +774,126 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn parse_if(&mut self) -> PResult<Statement> {
-        let span_key = self.expect(Token::If)?;
-        let guard = self.parse_expression(0)?;
-        // Consume optional semicolon that lexer inserted after single-line condition
+    fn sync_guard(&mut self) {
+        while !self.is_eof() {
+            match self.peek() {
+                Token::LBrace | Token::Semicolon | Token::Else | Token::RBrace => return,
+                _ => {
+                    self.consume();
+                }
+            }
+        }
+    }
+
+    // TODO remove if not necessary. 
+    fn parse_guard(&mut self) -> Expression {
+        let guard = self.parse_expression(0);
+        let can_follow_guard = matches!(
+            self.peek(),
+            Token::LBrace
+                | Token::Semicolon
+                | Token::If
+                | Token::While
+                | Token::Return
+                | Token::Var(_)
+                | Token::Int(_)
+                | Token::Else
+                | Token::RBrace
+                | Token::Eof
+        );
+        if !can_follow_guard {
+            // Avoid emitting a second error if parse_expression already failed
+            if !matches!(guard.kind, ExpressionKind::Error) {
+                let tok = self.peek().clone();
+                let span = self.peek_span();
+                self.errors.push(ParserError::UnexpectedToken(
+                    "Unexpected token after condition".to_string(),
+                    tok,
+                    span,
+                ));
+            }
+            self.sync_guard();
+        }
+        // Consume optional semicolon that lexer inserted
         if *self.peek() == Token::Semicolon {
             self.consume();
         }
-        let then_br = Box::new(self.parse_statement()?);
+        guard
+    }
+
+    // TODO this is ignoring all the statements even if just one of many is wrong
+    fn parse_if(&mut self) -> PResult<Statement> {
+        let span_key = self.expect(Token::If)?;
+
+        let guard = self.parse_guard();
+
+        let then_stmt = match self.parse_statement() {
+            Ok(stmt) => stmt,
+            Err(e) => {
+                self.sync_statement();
+                let span = e.span().clone();
+                self.errors.push(e);
+                Statement {
+                    kind: StatementKind::Compound(Block { stmts: vec![] }),
+                    span,
+                }
+            }
+        };
+        let then_br = Box::new(then_stmt);
         let else_br = if *self.peek() == Token::Else {
             self.consume();
-            Some(Box::new(self.parse_statement()?))
+
+            let else_stmt = match self.parse_statement() {
+                Ok(stmt) => stmt,
+                Err(e) => {
+                    self.sync_statement();
+                    let span = e.span().clone();
+                    self.errors.push(e);
+                    Statement {
+                        kind: StatementKind::Compound(Block { stmts: vec![] }),
+                        span,
+                    }
+                }
+            };
+            Some(Box::new(else_stmt))
         } else {
             None
         };
+
         let kind = StatementKind::If {
             guard,
             then_br,
             else_br,
         };
+
         Ok(Statement {
             kind,
             span: span_key,
         })
+    }
+
+    fn sync_lhs_expression(&mut self) {
+        while !self.is_eof() {
+            if self.peek_binop().is_some() {
+                return;
+            }
+
+            if matches!(
+                self.peek(),
+                Token::Semicolon
+                    | Token::Comma
+                    | Token::RParen
+                    | Token::RBrack
+                    | Token::RBrace
+                    | Token::LBrace
+                    | Token::Equal
+                    | Token::Else
+            ) {
+                return;
+            }
+
+            self.consume();
+        }
     }
 
     /// Parses an expression using precedence climbing (Pratt parsing).
@@ -706,9 +902,20 @@ impl<'a> Parser<'a> {
     /// Callers start with `0` for a full expression; recursive calls pass `prec + 1`
     /// to enforce left-to-right associativity.
     #[instrument(skip(self))]
-    pub fn parse_expression(&mut self, min_prec: usize) -> PResult<Expression> {
+    pub fn parse_expression(&mut self, min_prec: usize) -> Expression {
         debug!("Current Token : {}", self.peek());
-        let mut lhs = self.parse_unary()?;
+        let mut lhs = match self.parse_unary() {
+            Ok(exp) => exp,
+            Err(e) => {
+                let span = e.span().clone();
+                self.errors.push(e);
+                self.sync_lhs_expression();
+                Expression {
+                    kind: ExpressionKind::Error,
+                    span,
+                }
+            }
+        };
 
         while let Some(op) = self.peek_binop() {
             let prec = self.binop_precedence(&op);
@@ -716,7 +923,8 @@ impl<'a> Parser<'a> {
                 break;
             }
             self.consume(); // consume operator
-            let rhs = self.parse_expression(prec + 1)?;
+
+            let rhs = self.parse_expression(prec + 1);
             let rhs_span = rhs.span.clone();
             let lhs_span = lhs.span.clone();
             let kind = ExpressionKind::Binary(op, Box::new(lhs), Box::new(rhs));
@@ -725,7 +933,7 @@ impl<'a> Parser<'a> {
                 span: lhs_span.merge(&rhs_span),
             }
         }
-        Ok(lhs)
+        lhs
     }
     /// Parses a unary expression (`-x`, `!cond`).
     ///
@@ -735,7 +943,7 @@ impl<'a> Parser<'a> {
         match self.peek() {
             Token::Minus => {
                 let (_, span_key) = self.consume();
-                let expr = self.parse_expression(10)?;
+                let expr = self.parse_expression(10);
                 let expr_span = expr.span.clone();
                 let kind = ExpressionKind::Unary(UnaryOp::Neg, Box::new(expr));
                 Ok(Expression {
@@ -745,7 +953,7 @@ impl<'a> Parser<'a> {
             }
             Token::Bang => {
                 let (_, span_key) = self.consume();
-                let expr = self.parse_expression(10)?;
+                let expr = self.parse_expression(10);
                 let expr_span = expr.span.clone();
                 let kind = ExpressionKind::Unary(UnaryOp::Not, Box::new(expr));
                 Ok(Expression {
@@ -769,7 +977,7 @@ impl<'a> Parser<'a> {
                 //a[]
                 Token::LBrack => {
                     self.consume();
-                    let idx = self.parse_expression(0)?;
+                    let idx = self.parse_expression(0);
                     let span_end = self.expect(Token::RBrack)?;
                     let expr_span = expr.span.clone();
                     let kind = ExpressionKind::Subscript(Box::new(expr), Box::new(idx));
@@ -793,7 +1001,7 @@ impl<'a> Parser<'a> {
                 Token::LParen => {
                     self.consume();
                     let args =
-                        self.parse_sep_list_comma(Token::RParen, |p| p.parse_expression(0))?;
+                        self.parse_sep_list_comma(Token::RParen, |p| Ok(p.parse_expression(0)))?;
                     let span_end = self.expect(Token::RParen)?;
                     if let ExpressionKind::Var(name) = expr.kind {
                         let kind = ExpressionKind::Call { name, args };
@@ -905,14 +1113,32 @@ impl<'a> Parser<'a> {
     /// Parses a primary (atomic) expression: literals, identifiers, parenthesized
     /// expressions, array literals (`{1, 2, 3}`), and string literals.
     fn parse_primary(&mut self) -> PResult<Expression> {
-        let (tok, span_tok) = self.consume();
+        let (tok, span_tok) = match self.peek() {
+            Token::Semicolon
+            | Token::Comma
+            | Token::RParen
+            | Token::RBrack
+            | Token::RBrace
+            | Token::Equal
+            | Token::Else
+            | Token::Eof => {
+                let tok = self.peek().clone();
+                let span = self.peek_span();
+                return Err(ParserError::UnexpectedToken(
+                    "Expected an expression".to_string(),
+                    tok,
+                    span,
+                ));
+            }
+            _ => self.consume(),
+        };
         let (kind, span) = match tok {
             Token::Int(num) => (ExpressionKind::Int(num), span_tok),
             Token::Var(name) => (ExpressionKind::Var(name), span_tok),
             Token::True => (ExpressionKind::Bool(true), span_tok),
             Token::False => (ExpressionKind::Bool(false), span_tok),
             Token::LParen => {
-                let expr = self.parse_expression(0)?;
+                let expr = self.parse_expression(0);
                 let span_rparen = self.expect(Token::RParen)?;
                 (expr.kind, span_tok.merge(&span_rparen))
             }
@@ -933,7 +1159,8 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_array_literal(&mut self) -> PResult<Expression> {
-        let elems = self.parse_sep_list_comma_trailing(Token::RBrace, |p| p.parse_expression(0))?;
+        let elems =
+            self.parse_sep_list_comma_trailing(Token::RBrace, |p| Ok(p.parse_expression(0)))?;
         let span_end = self.expect(Token::RBrace)?;
         Ok(Expression {
             kind: ExpressionKind::ArrayLit(elems),
