@@ -83,7 +83,6 @@ impl<'input> Iterator for Lexer<'input> {
                     let token = match token_res {
                         Ok(tok) => tok,
                         Err(_) => {
-                            self.last_tok = Token::Error;
                             return Some(Err(LexicalError::InvalidToken(span)));
                         }
                     };

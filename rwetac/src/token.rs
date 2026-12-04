@@ -146,7 +146,48 @@ pub enum Token {
 
 impl fmt::Display for Token {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "{:?}", self)
+        match self {
+            Token::Var(name) => write!(f, "{}", name),
+            Token::Int(value) => write!(f, "{}", value),
+            Token::StringLiteral(value) => write!(f, "\"{}\"", value),
+            Token::Plus => write!(f, "+"),
+            Token::Minus => write!(f, "-"),
+            Token::Bang => write!(f, "!"),
+            Token::Dot => write!(f, "."),
+            Token::Asterisk => write!(f, "*"),
+            Token::Div => write!(f, "/"),
+            Token::Mod => write!(f, "%"),
+            Token::LessThan => write!(f, "<"),
+            Token::LessEqual => write!(f, "<="),
+            Token::GreaterThan => write!(f, ">"),
+            Token::GreaterEqual => write!(f, ">="),
+            Token::DoubleEquals => write!(f, "=="),
+            Token::NotEquals => write!(f, "!="),
+            Token::And => write!(f, "&"),
+            Token::Bar => write!(f, "|"),
+            Token::Equal => write!(f, "="),
+            Token::LParen => write!(f, "("),
+            Token::RParen => write!(f, ")"),
+            Token::LBrace => write!(f, "{{"),
+            Token::RBrace => write!(f, "}}"),
+            Token::LBrack => write!(f, "["),
+            Token::RBrack => write!(f, "]"),
+            Token::Semicolon => write!(f, ";"),
+            Token::Comma => write!(f, ","),
+            Token::Colon => write!(f, ":"),
+            Token::Return => write!(f, "return"),
+            Token::Record => write!(f, "record"),
+            Token::If => write!(f, "if"),
+            Token::Else => write!(f, "else"),
+            Token::While => write!(f, "while"),
+            Token::TInt => write!(f, "int"),
+            Token::TBool => write!(f, "bool"),
+            Token::True => write!(f, "true"),
+            Token::False => write!(f, "false"),
+            Token::Newline => write!(f, "\\n"),
+            Token::Eof => write!(f, "EOF"),
+            Token::Error => write!(f, "Error"),
+        }
     }
 }
 

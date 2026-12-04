@@ -31,7 +31,7 @@ pub struct Diagnostic {
     pub severity: Severity,           //we keeep only warning and error
     pub primary_span: (usize, usize), // row and column of the error
     pub message: String,
-    pub secondary_span: Option<Span>, // option because not all the error might need it
+    pub secondary_span: Option<(Span, String)>, // option because not all the error might need it
     pub suggestion: Option<String>,
     pub kind: ErrorKind,
 }

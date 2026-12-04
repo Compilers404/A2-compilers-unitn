@@ -49,10 +49,10 @@ impl fmt::Display for ParserError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ParserError::UnexpectedToken(msg, token, _) => {
-                writeln!(f, "Unexpected Token {}! Message: {}", token, msg)?
+                writeln!(f, "Unexpected Token '{}'! {}", token, msg)?
             }
             ParserError::InvalidExpression(msg, e, _) => {
-                writeln!(f, "Invalid Expression: {:?} Msg: {}", e, msg)?
+                writeln!(f, "Invalid Expression: {:?}. {}", e, msg)?
             }
         }
         Ok(())
@@ -94,6 +94,7 @@ pub struct Parser<'a> {
     lexer: PeekMoreIterator<Lexer<'a>>,
     input_length: usize,
     pub errors: Vec<ParserError>,
+    pub lexical_errors: Vec<LexicalError>,
 }
 
 impl<'a> Parser<'a> {
@@ -104,11 +105,22 @@ impl<'a> Parser<'a> {
             lexer: lexer.peekmore(),
             input_length: len,
             errors: Vec::new(),
+            lexical_errors: Vec::new(),
+        }
+    }
+
+    /// Drains any leading lexical errors from the token stream, recording each once.
+    fn skip_lexical_errors(&mut self) {
+        while matches!(self.lexer.peek(), Some(Err(_))) {
+            if let Some(Err(e)) = self.lexer.next() {
+                self.lexical_errors.push(e);
+            }
         }
     }
 
     /// Returns `true` if the token stream is exhausted.
     pub fn is_eof(&mut self) -> bool {
+        self.skip_lexical_errors();
         self.lexer.peek().is_none()
     }
 
@@ -118,9 +130,10 @@ impl<'a> Parser<'a> {
     ///
     /// Panics if called at EOF.
     fn consume(&mut self) -> (Token, Span) {
+        self.skip_lexical_errors();
         match self.lexer.next() {
             Some(Ok(s_tok)) => s_tok,
-            Some(Err(LexicalError::InvalidToken(span))) => (Token::Error, span),
+            Some(Err(_)) => unreachable!("lexical errors skipped"),
             None => panic!("Consume called on EOF"),
         }
     }
@@ -129,9 +142,10 @@ impl<'a> Parser<'a> {
     ///
     /// Returns [`Token::Eof`] if the stream is exhausted.
     fn peek(&mut self) -> &Token {
+        self.skip_lexical_errors();
         match self.lexer.peek() {
             Some(Ok(tok)) => &tok.0,
-            Some(Err(_)) => &Token::Error,
+            Some(Err(_)) => unreachable!("lexical errors skipped"),
             None => &Token::Eof,
         }
     }
@@ -140,9 +154,10 @@ impl<'a> Parser<'a> {
     ///
     /// Useful for constructing error messages when the token itself is not needed.
     fn peek_span(&mut self) -> logos::Span {
+        self.skip_lexical_errors();
         match self.lexer.peek() {
             Some(Ok(tok)) => tok.1.clone(),
-            Some(Err(LexicalError::InvalidToken(span))) => span.clone(),
+            Some(Err(_)) => unreachable!("lexical errors skipped"),
             None => logos::Span {
                 start: self.input_length,
                 end: self.input_length,
@@ -155,60 +170,76 @@ impl<'a> Parser<'a> {
     /// Used for the two-token lookahead needed to distinguish declarations
     /// at the top level (e.g. `foo(` for functions vs `foo:` for globals).
     fn peek_n(&mut self, n: usize) -> Token {
-        match self.lexer.peek_nth(n) {
-            Some(Ok(tok)) => tok.0.clone(),
-            Some(Err(_)) => Token::Error,
-            None => Token::Eof,
+        self.skip_lexical_errors();
+        let mut i = 0;
+        let mut seen = 0;
+        while let Some(item) = self.lexer.peek_nth(i) {
+            if let Ok((tok, _)) = item {
+                if seen == n {
+                    return tok.clone();
+                }
+                seen += 1;
+            }
+            i += 1;
         }
+        Token::Eof
     }
 
-    /// Consumes the next token of the iterator and compares it with `kind`.
+    /// Consumes the next token only if it matches `kind`, returning its [`Span`].
     ///
-    /// If the token matches the `kind` return its [`Span`].
+    /// On mismatch nothing is consumed, so the offending token is still
+    /// available to the caller's synchronisation routine.
     ///
     /// # Errors
     ///
     /// Returns [`ParserError::UnexpectedToken`] upon failure.
     fn expect(&mut self, kind: Token) -> PResult<Span> {
-        let (tok, span) = match self.lexer.next() {
-            Some(Ok(s_tok)) => s_tok,
-            Some(Err(LexicalError::InvalidToken(span))) => (Token::Error, span),
-            None => (
-                Token::Eof,
-                Span {
-                    start: self.input_length,
-                    end: self.input_length,
-                },
-            ),
-        };
-        if kind == tok {
+        let span = self.peek_span();
+        if *self.peek() == kind && !self.is_eof() {
+            self.consume();
             return Ok(span);
         }
-        let error_msg = format!("Expected {:?}{}", kind, asi_hint(&tok));
-        //self.errors.push(ParserError::UnexpectedToken(error_msg.clone(), tok.clone(), span.clone()));
+        let tok = self.peek().clone();
+        let error_msg = format!("Expected '{}'{}", kind, asi_hint(&tok));
         Err(ParserError::UnexpectedToken(error_msg, tok, span))
     }
 
     /// Similar to [`Self::expect`] just specialized for identifiers.
+    /// Does not consume on mismatch (and is safe at EOF).
     fn expect_id(&mut self) -> PResult<(String, Span)> {
-        let (tok, span) = self.consume();
-        match tok {
-            Token::Var(id) => Ok((id, span)),
-            _ => {
-                let error_msg = "Expected Identifer".to_string();
-                Err(ParserError::UnexpectedToken(error_msg, tok, span))
-            }
+        if let Token::Var(_) = self.peek() {
+            let (Token::Var(id), span) = self.consume() else {
+                unreachable!()
+            };
+            return Ok((id, span));
         }
+        let error_msg = "Expected identifier".to_string();
+        Err(ParserError::UnexpectedToken(
+            error_msg,
+            self.peek().clone(),
+            self.peek_span(),
+        ))
     }
 
+    /// Skips to the end of the current top-level declaration: the first `;`
+    /// outside of any `{ }`. Whole bodies are skipped as a unit, and a stray
+    /// `}` at depth 0 is discarded.
     pub fn sync_declaration(&mut self) {
+        let mut depth = 0usize;
         while !self.is_eof() {
             match self.peek() {
-                Token::Semicolon => {
+                Token::Semicolon if depth == 0 => {
                     self.consume();
                     return;
                 }
-
+                Token::LBrace => {
+                    depth += 1;
+                    self.consume();
+                }
+                Token::RBrace => {
+                    depth = depth.saturating_sub(1);
+                    self.consume();
+                }
                 _ => {
                     self.consume();
                 }
@@ -269,7 +300,13 @@ impl<'a> Parser<'a> {
 
         let members = self.parse_members();
 
-        self.expect(Token::RBrace)?;
+        match self.expect(Token::RBrace){
+            Ok(_) => {},
+            Err(e) => {
+                self.errors.push(e);
+            }
+        };
+        
         Ok(Record {
             tag,
             members,
@@ -351,9 +388,16 @@ impl<'a> Parser<'a> {
         self.expect(Token::LBrace)?;
         // Parse Body
         let body = Block {
-            stmts: self.parse_block()?,
+            stmts: self.parse_block(),
         };
-        self.expect(Token::RBrace)?;
+
+        // Pushing function body but registering the error
+        match self.expect(Token::RBrace) {
+            Ok(_) => {}
+            Err(e) => {
+                self.errors.push(e);
+            }
+        }
 
         // Construct Type
 
@@ -396,7 +440,7 @@ impl<'a> Parser<'a> {
                     params.push(parm);
                     if *self.peek() == Token::Comma {
                         self.consume();
-                    } else if *self.peek() != Token::RParen {
+                    } else if !matches!(self.peek(), Token::RParen | Token::LBrace | Token::Eof) {
                         let tok = self.peek().clone();
                         let span = self.peek_span();
                         self.errors.push(ParserError::UnexpectedToken(
@@ -475,14 +519,26 @@ impl<'a> Parser<'a> {
         Ok((ty, span_ty.merge(&end_span)))
     }
 
+    /// Skips to the end of the current statement: the first `;` outside of any
+    /// nested `{ }` (consumed), or an `else` / `}` at depth 0 (not consumed,
+    /// they belong to the enclosing `if` / block).
     fn sync_statement(&mut self) {
+        let mut depth = 0usize;
         while !self.is_eof() {
             match self.peek() {
-                Token::Semicolon => {
+                Token::Semicolon if depth == 0 => {
                     self.consume();
                     return;
                 }
-                Token::RBrace | Token::Else => return,
+                Token::RBrace | Token::Else if depth == 0 => return,
+                Token::LBrace => {
+                    depth += 1;
+                    self.consume();
+                }
+                Token::RBrace => {
+                    depth -= 1;
+                    self.consume();
+                }
                 _ => {
                     self.consume();
                 }
@@ -490,18 +546,33 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn parse_block(&mut self) -> PResult<Vec<Statement>> {
+    fn parse_block(&mut self) -> Vec<Statement> {
         let mut stmts = Vec::new();
         while *self.peek() != Token::RBrace && !self.is_eof() {
+            // If there is an else without a matching if, we report the error and keep parsing the block.
+            if *self.peek() == Token::Else {
+                let (tok, span) = self.consume();
+                self.errors.push(ParserError::UnexpectedToken(
+                    "'else' without a matching 'if'".to_string(),
+                    tok,
+                    span,
+                ));
+                continue;
+            }
             match self.parse_statement() {
                 Ok(stmt) => stmts.push(stmt),
                 Err(e) => {
                     self.errors.push(e);
                     self.sync_statement();
+                    // An `else` at statement level of a block has no `if` to
+                    // attach to: drop it, otherwise this loop makes no progress.
+                    if *self.peek() == Token::Else {
+                        self.consume();
+                    }
                 }
             }
         }
-        Ok(stmts)
+        stmts
     }
 
     // len: int = 100
@@ -636,12 +707,27 @@ impl<'a> Parser<'a> {
             // { block }
             Token::LBrace => {
                 let span_start = self.expect(Token::LBrace)?;
-                let block = self.parse_block()?;
-                let span_end = self.expect(Token::RBrace)?;
+                let block = self.parse_block();
+
+                let span_end = match self.expect(Token::RBrace){
+                    Ok(span) => span,
+                    Err(e) => {
+                        self.errors.push(e);
+                        Span {
+                            start: self.input_length,
+                            end: self.input_length,
+                        }
+                    }
+                };
                 // The lexer only inserts the terminating semicolon when a newline
                 // follows `}`, so in `} else {` there is none.
                 if *self.peek() != Token::Else {
-                    self.expect(Token::Semicolon)?;
+                    match self.expect(Token::Semicolon){
+                        Ok(_) => {}
+                        Err(e) => {
+                            self.errors.push(e);
+                        }
+                    }
                 }
                 let kind = StatementKind::Compound(Block { stmts: block });
                 Ok(Statement {
@@ -748,12 +834,8 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn parse_while(&mut self) -> PResult<Statement> {
-        let span_key = self.expect(Token::While)?;
-
-        let guard = self.parse_guard();
-
-        let body_stmt = match self.parse_statement() {
+    fn block_error_handling(&mut self, block: PResult<Statement>) -> Statement {
+        match block{
             Ok(stmt) => stmt,
             Err(e) => {
                 self.sync_statement();
@@ -764,7 +846,17 @@ impl<'a> Parser<'a> {
                     span,
                 }
             }
-        };
+        }
+    }
+
+    fn parse_while(&mut self) -> PResult<Statement> {
+        let span_key = self.expect(Token::While)?;
+
+        let guard = self.parse_expression(0);
+        if self.peek() == &Token::Semicolon{self.consume();} // consume the semicolon if present
+
+        let stmt = self.parse_statement();
+        let body_stmt = self.block_error_handling(stmt);
 
         let body = Box::new(body_stmt);
         let kind = StatementKind::While { guard, body };
@@ -774,87 +866,21 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn sync_guard(&mut self) {
-        while !self.is_eof() {
-            match self.peek() {
-                Token::LBrace | Token::Semicolon | Token::Else | Token::RBrace => return,
-                _ => {
-                    self.consume();
-                }
-            }
-        }
-    }
-
-    // TODO remove if not necessary. 
-    fn parse_guard(&mut self) -> Expression {
-        let guard = self.parse_expression(0);
-        let can_follow_guard = matches!(
-            self.peek(),
-            Token::LBrace
-                | Token::Semicolon
-                | Token::If
-                | Token::While
-                | Token::Return
-                | Token::Var(_)
-                | Token::Int(_)
-                | Token::Else
-                | Token::RBrace
-                | Token::Eof
-        );
-        if !can_follow_guard {
-            // Avoid emitting a second error if parse_expression already failed
-            if !matches!(guard.kind, ExpressionKind::Error) {
-                let tok = self.peek().clone();
-                let span = self.peek_span();
-                self.errors.push(ParserError::UnexpectedToken(
-                    "Unexpected token after condition".to_string(),
-                    tok,
-                    span,
-                ));
-            }
-            self.sync_guard();
-        }
-        // Consume optional semicolon that lexer inserted
-        if *self.peek() == Token::Semicolon {
-            self.consume();
-        }
-        guard
-    }
-
-    // TODO this is ignoring all the statements even if just one of many is wrong
     fn parse_if(&mut self) -> PResult<Statement> {
         let span_key = self.expect(Token::If)?;
 
-        let guard = self.parse_guard();
+        let guard = self.parse_expression(0);
+        if self.peek() == &Token::Semicolon{self.consume();} // consume the semicolon if present
 
-        let then_stmt = match self.parse_statement() {
-            Ok(stmt) => stmt,
-            Err(e) => {
-                self.sync_statement();
-                let span = e.span().clone();
-                self.errors.push(e);
-                Statement {
-                    kind: StatementKind::Compound(Block { stmts: vec![] }),
-                    span,
-                }
-            }
-        };
+        let then_block = self.parse_statement();
+        let then_stmt = self.block_error_handling(then_block);
+
         let then_br = Box::new(then_stmt);
         let else_br = if *self.peek() == Token::Else {
             self.consume();
 
-            let else_stmt = match self.parse_statement() {
-                Ok(stmt) => stmt,
-                Err(e) => {
-                    self.sync_statement();
-                    let span = e.span().clone();
-                    self.errors.push(e);
-                    Statement {
-                        kind: StatementKind::Compound(Block { stmts: vec![] }),
-                        span,
-                    }
-                }
-            };
+            let else_block = self.parse_statement();
+            let else_stmt = self.block_error_handling(else_block);
             Some(Box::new(else_stmt))
         } else {
             None

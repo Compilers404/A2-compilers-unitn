@@ -94,6 +94,19 @@ pub fn compile(
         let mut parser = parser::Parser::new(lexer);
         let program = parser.parse();
 
+        for error in parser.lexical_errors {
+            let crate::token::LexicalError::InvalidToken(ref span) = error;
+            let (line, col) = source_map.get_span_location(span);
+            error_vec.push(Diagnostic {
+                severity: crate::error::Severity::Error,
+                primary_span: (line, col),
+                message: error.to_string(),
+                secondary_span: None,
+                suggestion: None,
+                kind: ErrorKind::Lexical(error),
+            });
+        }
+
         for error in parser.errors {
             let (line, col) = source_map.get_span_location(&error.span());
             error_vec.push(Diagnostic {
@@ -105,6 +118,7 @@ pub fn compile(
                 kind: ErrorKind::Parse(error),
             });
         }
+        error_vec.sort_by_key(|d| d.primary_span);
 
         program
     };
