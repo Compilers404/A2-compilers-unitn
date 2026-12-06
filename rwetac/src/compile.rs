@@ -28,6 +28,7 @@ use crate::typecheck::Typechecker;
 use crate::wtac;
 use crate::wtac::wtac_gen::WtacGen;
 use anyhow::Context;
+use logos::Span;
 /// Compiles a single `.eta` source file.
 ///
 /// Runs each phase in order, stopping early if `stage` is not [`Stage::Codegen`].
@@ -99,8 +100,6 @@ pub fn compile(
             let (line, col) = source_map.get_span_location(span);
             error_vec.push(Diagnostic {
                 severity: crate::error::Severity::Error,
-                primary_span: (line, col),
-                message: error.to_string(),
                 secondary_span: None,
                 suggestion: None,
                 kind: ErrorKind::Lexical(error),
@@ -111,14 +110,15 @@ pub fn compile(
             let (line, col) = source_map.get_span_location(&error.span());
             error_vec.push(Diagnostic {
                 severity: crate::error::Severity::Error,
-                primary_span: (line, col),
-                message: error.to_string(),
                 secondary_span: None,
                 suggestion: None,
                 kind: ErrorKind::Parse(error),
             });
         }
-        error_vec.sort_by_key(|d| d.primary_span);
+        error_vec.sort_by_key(|d| {
+            let span = d.kind.span();
+            (span.start, span.end)
+        });
 
         program
     };
@@ -141,15 +141,8 @@ pub fn compile(
         resolver.resolve(&mut ast);
 
         for error in resolver.errors {
-            let (line, col) = source_map.get_span_location(&error.span);
-            error_vec.push(Diagnostic {
-                severity: crate::error::Severity::Error,
-                primary_span: (line, col),
-                message: error.to_string(),
-                secondary_span: None,
-                suggestion: None,
-                kind: ErrorKind::Resolve(error),
-            });
+            let (line, col) = source_map.get_span_location(&error.kind.span());
+            error_vec.push(error);
         }
         
 

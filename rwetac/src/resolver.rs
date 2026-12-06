@@ -21,9 +21,10 @@
 use std::collections::HashMap;
 use std::fmt;
 
+use logos::Span;
 use tracing::{debug, trace};
 
-use crate::ast::*;
+use crate::{ast::*, error::Diagnostic, error::Severity, error::ErrorKind};
 
 /// An error produced during resolution.
 #[derive(Debug)]
@@ -48,6 +49,7 @@ type ResolveResult =  (); //Result<(), ResolveError>;
 pub struct IdEntry {
     unique_name: String,
     global: bool,
+    declaration_span: Option<Span>, //build-in functions have None as their span
 }
 
 /// A stack of hash maps that mirrors the lexical scope structure of the program.
@@ -172,7 +174,7 @@ pub struct Resolver {
     pub scope_map: StackMap,
     // Local to this resolver, so renaming is reproducible across runs.
     next_id: usize,
-    pub errors: Vec<ResolveError>
+    pub errors: Vec<Diagnostic>
 }
 
 impl Default for Resolver {
@@ -206,6 +208,7 @@ impl Resolver {
             IdEntry {
                 unique_name: "length".to_string(),
                 global: true,
+                declaration_span: None,
             },
         );
         p.decls
@@ -222,32 +225,77 @@ impl Resolver {
         match decl {
             Declaration::Global(_) => (),
             Declaration::FunDecl(fun) => match self.scope_map.find(&fun.name) {
-                Some(_) => {
-                    self.errors.push(ResolveError {
+                Some(id) => {
+
+                    let suggestion:String;
+                    let secondary_span: Option<(Span, String)> =
+                        if let Some(span) = &id.declaration_span{
+                            let secondary_msg = format!("{} was previously declared here", id.unique_name);
+                            suggestion = String::from("Rename one of the declarations so top-level names are unique");
+                            Some((span.clone(), secondary_msg))
+                        }
+                        else{
+                            suggestion = format!("{} is a build-in function and cannot be redeclared. Rename your {} declaration", id.unique_name, id.unique_name);
+                            None
+                        };
+    
+                    let error_kind = ResolveError {
                         msg: format!("Function {} was already defined", fun.name),
                         span: fun.span.clone(),
-                    });
+                    };
+
+                    let diagn = Diagnostic{
+                        severity: Severity::Error,
+                        secondary_span,
+                        suggestion: Some(suggestion),
+                        kind: ErrorKind::Resolve(error_kind),
+                    };
+
+                    self.errors.push(diagn);
                 }
                 None => self.scope_map.add(
                     fun.name.clone(),
                     IdEntry {
                         unique_name: fun.name.clone(),
                         global: true,
+                        declaration_span:Some(fun.span.clone()),
                     },
                 ),
             },
             Declaration::RecordDecl(record) => match self.scope_map.find(&record.tag) {
-                Some(_) => {
-                    self.errors.push(ResolveError {
+                Some(id) => {
+                    let suggestion:String;
+                    let secondary_span: Option<(Span, String)> =
+                        if let Some(span) = &id.declaration_span{
+                            let secondary_msg = format!("{} was previously declared here", id.unique_name);
+                            suggestion = String::from("Rename one of the declarations so top-level names are unique");
+                            Some((span.clone(), secondary_msg))
+                        }
+                        else{
+                            suggestion = format!("{} is a build-in record and cannot be redeclared. Rename your {} declaration", id.unique_name, id.unique_name);
+                            None
+                        };
+    
+                    let error_kind = ResolveError {
                         msg: format!("Record {} was already defined", record.tag),
                         span: record.span.clone(),
-                    });
+                    };
+
+                    let diagn = Diagnostic{
+                        severity: Severity::Error,
+                        secondary_span,
+                        suggestion: Some(suggestion),
+                        kind: ErrorKind::Resolve(error_kind),
+                    };
+
+                    self.errors.push(diagn);
                 }
                 None => self.scope_map.add(
                     record.tag.clone(),
                     IdEntry {
                         unique_name: record.tag.clone(),
                         global: true,
+                        declaration_span: Some(record.span.clone()),
                     },
                 ),
             },
@@ -258,17 +306,40 @@ impl Resolver {
     pub fn resolve_decl(&mut self, decl: &mut Declaration) -> ResolveResult {
         match decl {
             Declaration::Global(vd) => match self.scope_map.find_curr(&vd.name) {
-                Some(entry) => {
-                    self.errors.push(ResolveError {
-                        msg: format!("Global {} already exists! Entry : {:?}", vd.name, entry),
+                Some(id) => {
+
+                    let suggestion:String;
+                    let secondary_span: Option<(Span, String)> =
+                        if let Some(span) = &id.declaration_span{
+                            let secondary_msg = format!("{} was previously declared here", id.unique_name);
+                            suggestion = String::from("Rename one of the declarations so names are unique");
+                            Some((span.clone(), secondary_msg))
+                        }
+                        else{
+                            suggestion = format!("{} is a build-in global variable and cannot be redeclared. Rename your {} declaration", id.unique_name, id.unique_name);
+                            None
+                        };
+    
+                    let error_kind = ResolveError{
+                        msg: format!("Global {} already exists! Entry : {:?}", vd.name, id),
                         span: vd.span.clone(),
-                    });
+                    };
+
+                    let diagn = Diagnostic{
+                        severity: Severity::Error,
+                        secondary_span,
+                        suggestion: Some(suggestion),
+                        kind: ErrorKind::Resolve(error_kind),
+                    };
+
+                    self.errors.push(diagn);
                 }
                 None => self.scope_map.add(
                     vd.name.clone(),
                     IdEntry {
                         unique_name: vd.name.clone(),
                         global: true,
+                        declaration_span: Some(vd.span.clone()),
                     },
                 ),
             },
@@ -307,11 +378,33 @@ impl Resolver {
     /// Returns a [`ResolveError`] if the name already exists in the current scope.
     fn add_local_var(&mut self, name: &str, span: &logos::Span) -> String {
         // Check if var is already defined
-        if self.scope_map.find_curr(name).is_some() {
-            self.errors.push(ResolveError {
+        if let Some(id) = self.scope_map.find_curr(name) {
+
+            let mut suggestion = None;
+            
+            let secondary_span: Option<(Span, String)> =
+                if let Some(span) = &id.declaration_span{
+                    let secondary_msg = format!("{} was previously declared here", id.unique_name);
+                    suggestion = Some(String::from("Rename one of the declarations so names are unique"));
+                    Some((span.clone(), secondary_msg))
+                }
+                else{
+                    None
+                };
+    
+            let error_kind = ResolveError {
                 msg: format!("Duplicate Variable {} found!", name),
                 span: span.clone(),
-            });
+            };
+
+            let diagn = Diagnostic{
+                severity: Severity::Error,
+                secondary_span,
+                suggestion: suggestion,
+                kind: ErrorKind::Resolve(error_kind),
+            };
+
+            self.errors.push(diagn);
         }
 
         let unique_name = format!("{}.{}", name, self.next_id);
@@ -321,6 +414,7 @@ impl Resolver {
             IdEntry {
                 unique_name: unique_name.clone(),
                 global: false,
+                declaration_span: Some(span.clone()),
             },
         );
         unique_name
@@ -401,10 +495,23 @@ impl Resolver {
                 let pos_entry = self.scope_map.find(name);
                 match pos_entry {
                     None => {
-                        self.errors.push(ResolveError {
+
+                        let suggestion = None;
+    
+                        let error_kind = ResolveError {
                             msg: format!("Procedure {} not declared!", name),
                             span: s.span.clone(),
-                        });
+                        };
+
+                        let diagn = Diagnostic{
+                            severity: Severity::Error,
+                            secondary_span: None,
+                            suggestion: suggestion,
+                            kind: ErrorKind::Resolve(error_kind),
+                        };
+
+                        self.errors.push(diagn);
+
                     }
                     Some(entry) => *name = entry.unique_name.clone(),
                 }
@@ -422,10 +529,22 @@ impl Resolver {
             ExpressionKind::Var(x) => match self.scope_map.find(x) {
                 Some(entry) => *x = entry.unique_name.clone(),
                 None => {
-                    self.errors.push(ResolveError {
+
+                    let suggestion = None;
+    
+                    let error_kind = ResolveError {
                         msg: format!("Undefined Variable {} found!", x),
                         span: e.span.clone(),
-                    });
+                    };
+
+                    let diagn = Diagnostic{
+                        severity: Severity::Error,
+                        secondary_span: None,
+                        suggestion: suggestion,
+                        kind: ErrorKind::Resolve(error_kind),
+                    };
+
+                    self.errors.push(diagn);
                 }
             },
             ExpressionKind::ArrayLit(es) => es.iter_mut().for_each(|e| self.resolve_expr(e)),
@@ -443,10 +562,22 @@ impl Resolver {
                 let pos_entry = self.scope_map.find(name);
                 match pos_entry {
                     None => {
-                        self.errors.push(ResolveError {
+
+                        let suggestion = None;
+    
+                        let error_kind = ResolveError {
                             msg: format!("Function {} was not declared!", name),
                             span: e.span.clone(),
-                        });
+                        };
+
+                        let diagn = Diagnostic{
+                            severity: Severity::Error,
+                            secondary_span: None,
+                            suggestion: suggestion,
+                            kind: ErrorKind::Resolve(error_kind),
+                        };
+
+                        self.errors.push(diagn);
                     }
                     Some(entry) => *name = entry.unique_name.clone(),
                 }

@@ -1,7 +1,10 @@
+length(){
+    a : int = 0
+}
+
 main(): int {
     x: int = 1
     x: int = 2
-    y: int = z + 1
-    missing_fn(y)
+    y: int = 1
     return x
 }

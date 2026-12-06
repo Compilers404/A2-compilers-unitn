@@ -1,9 +1,4 @@
 // Useful for error reporting
-
-use crate::error::ErrorKind::Lexical;
-use crate::error::ErrorKind::Parse;
-use crate::error::ErrorKind::Resolve;
-use crate::error::ErrorKind::Type;
 use crate::parser::ParserError;
 use crate::resolver::ResolveError;
 use crate::token::LexicalError;
@@ -28,29 +23,57 @@ pub enum Severity {
 }
 
 pub struct Diagnostic {
-    pub severity: Severity,           //we keeep only warning and error
-    pub primary_span: (usize, usize), // row and column of the error
-    pub message: String,
+    pub severity: Severity,           //we keep only warning and error
     pub secondary_span: Option<(Span, String)>, // option because not all the error might need it
     pub suggestion: Option<String>,
     pub kind: ErrorKind,
 }
 
+impl ErrorKind {
+    pub fn span(&self) -> &Span {
+        match self {
+            ErrorKind::Lexical(LexicalError::InvalidToken(span)) => span,
+            ErrorKind::Parse(err) => err.span(),
+            ErrorKind::Type(err) => err.span(),
+            ErrorKind::Resolve(err) => &err.span,
+        }
+    }
+}
+
+impl Display for ErrorKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ErrorKind::Lexical(err) => write!(f, "{}", err),
+            ErrorKind::Parse(err) => write!(f, "{}", err.to_string().trim_end()),
+            ErrorKind::Type(err) => write!(f, "{}", err),
+            ErrorKind::Resolve(err) => write!(f, "{}", err),
+        }
+    }
+}
+
 impl Display for Diagnostic {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        //todo() -> write this function properly
-        let _ = write!(
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let span = self.kind.span();
+        writeln!(
             f,
-            "{:?} - Line {}:{} - ",
-            self.severity, self.primary_span.0, self.primary_span.1
-        );
-        let _ = writeln!(f, "{}", self.message);
+            "{:?} ({}..{}): {}",
+            self.severity, span.start, span.end, self.kind
+        )?;
+
+        if let Some((sec_span, note)) = &self.secondary_span {
+            writeln!(f, "  = note ({}..{}): {}", sec_span.start, sec_span.end, note)?;
+        }
+
+        if let Some(suggestion) = &self.suggestion {
+            writeln!(f, "  = help: {}", suggestion)?;
+        }
+
         Ok(())
     }
 }
 
 // The Display trait won't work, ove this logic to compile.rs
-impl Display for ErrorKind {
+/*impl Display for ErrorKind {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
             Lexical(e) => {
@@ -80,4 +103,4 @@ impl Display for ErrorKind {
         }
         Ok(())
     }
-}
+}*/
