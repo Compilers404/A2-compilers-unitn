@@ -107,13 +107,8 @@ pub fn compile(
         }
 
         for error in parser.errors {
-            let (line, col) = source_map.get_span_location(&error.span());
-            error_vec.push(Diagnostic {
-                severity: crate::error::Severity::Error,
-                secondary_span: None,
-                suggestion: None,
-                kind: ErrorKind::Parse(error),
-            });
+            let (line, col) = source_map.get_span_location(&error.kind.span());
+            error_vec.push(error);
         }
         error_vec.sort_by_key(|d| {
             let span = d.kind.span();

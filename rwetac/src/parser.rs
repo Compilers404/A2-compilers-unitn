@@ -13,6 +13,8 @@
 use core::panic;
 use std::{fmt, vec};
 
+use crate::error::{Diagnostic, Severity};
+use crate::error::ErrorKind::Parse;
 use crate::lexer::Lexer;
 use crate::types::Type;
 use crate::util::Merge;
@@ -35,6 +37,13 @@ pub enum ParserError {
     /// An expression was found in a position where it is not valid
     /// (e.g. a non-identifier before a function call).
     InvalidExpression(String, ExpressionKind, logos::Span),
+
+    UnclosedDelimiter {
+        expected: Token,
+        found: Token,
+        span: logos::Span,
+        context: String, // e.g. "record 'Point'"
+    },
 }
 
 impl ParserError {
@@ -42,6 +51,7 @@ impl ParserError {
         match self {
             ParserError::UnexpectedToken(_, _, span) => span,
             ParserError::InvalidExpression(_, _, span) => span,
+            ParserError::UnclosedDelimiter { expected: _, found: _, span, context: _} => span
         }
     }
 }
@@ -53,6 +63,13 @@ impl fmt::Display for ParserError {
             }
             ParserError::InvalidExpression(msg, e, _) => {
                 writeln!(f, "Invalid Expression: {:?}. {}", e, msg)?
+            }
+            ParserError::UnclosedDelimiter { expected, found, context, .. } => {
+                writeln!(
+                    f,
+                    "Unclosed {} — expected '{}', found '{}'{}",
+                    context, expected, found, asi_hint(found)
+                )?
             }
         }
         Ok(())
@@ -93,7 +110,7 @@ fn asi_hint(found: &Token) -> &'static str {
 pub struct Parser<'a> {
     lexer: PeekMoreIterator<Lexer<'a>>,
     input_length: usize,
-    pub errors: Vec<ParserError>,
+    pub errors: Vec<Diagnostic>,
     pub lexical_errors: Vec<LexicalError>,
 }
 
@@ -150,6 +167,15 @@ impl<'a> Parser<'a> {
         }
     }
 
+    fn diagnostic_build(&mut self, e: ParserError){
+        self.errors.push( Diagnostic { 
+            severity: crate::error::Severity::Error, 
+            secondary_span: None, 
+            suggestion: None, 
+            kind: Parse(e) 
+        });
+    }
+
     /// Returns the span of the next token without consuming it.
     ///
     /// Useful for constructing error messages when the token itself is not needed.
@@ -202,6 +228,35 @@ impl<'a> Parser<'a> {
         let tok = self.peek().clone();
         let error_msg = format!("Expected '{}'{}", kind, asi_hint(&tok));
         Err(ParserError::UnexpectedToken(error_msg, tok, span))
+    }
+
+    fn expect_closing(
+        &mut self,
+        closing: Token,
+        open_span: Span,
+        context: impl Into<String>,
+    ) -> Span {
+        let span = self.peek_span();
+        if *self.peek() == closing && !self.is_eof() {
+            self.consume();
+            return span;
+        }
+
+        let found = self.peek().clone();
+        let ctx = context.into();
+        let err = ParserError::UnclosedDelimiter {
+            expected: closing.clone(),
+            found,
+            span: span.clone(),
+            context: ctx.clone(),
+        };
+        self.errors.push(Diagnostic {
+            severity: Severity::Error,
+            secondary_span: Some((open_span, format!("Unclosed delimiter for {} opened here", ctx))),
+            suggestion: Some(format!("Add a matching '{}'", closing)),
+            kind: Parse(err),
+        });
+        span
     }
 
     /// Similar to [`Self::expect`] just specialized for identifiers.
@@ -262,12 +317,12 @@ impl<'a> Parser<'a> {
                 Ok(decl) => {
                     decls.push(decl);
                     if let Err(e) = self.expect(Token::Semicolon) {
-                        self.errors.push(e);
+                        self.diagnostic_build(e);
                         self.sync_declaration();
                     }
                 }
                 Err(e) => {
-                    self.errors.push(e);
+                    self.diagnostic_build(e);
                     self.sync_declaration();
                 }
             }
@@ -296,16 +351,11 @@ impl<'a> Parser<'a> {
     fn parse_record(&mut self) -> PResult<Record> {
         let span_keyword = self.expect(Token::Record)?;
         let (tag, span_name) = self.expect_id()?;
-        self.expect(Token::LBrace)?;
+        let lbrace_span = self.expect(Token::LBrace)?;
 
         let members = self.parse_members();
 
-        match self.expect(Token::RBrace){
-            Ok(_) => {},
-            Err(e) => {
-                self.errors.push(e);
-            }
-        };
+        self.expect_closing(Token::RBrace, lbrace_span, format!("record '{}'", tag));
         
         Ok(Record {
             tag,
@@ -353,7 +403,7 @@ impl<'a> Parser<'a> {
             match self.parse_member() {
                 Ok(mut decls) => members.append(&mut decls),
                 Err(e) => {
-                    self.errors.push(e);
+                    self.diagnostic_build(e);
                     self.sync_members();
                 }
             }
@@ -365,10 +415,14 @@ impl<'a> Parser<'a> {
     fn parse_function(&mut self) -> PResult<Function> {
         let (name, span_name) = self.expect_id()?;
         info!("Parsing function {}", name);
-        self.expect(Token::LParen)?;
+        let lparen_span = self.expect(Token::LParen)?;
         // Parse params
         let (params, types) = self.parse_params().into_iter().unzip();
-        self.expect(Token::RParen)?;
+        self.expect_closing(
+            Token::RParen,
+            lparen_span,
+            format!("parameter list of function '{}'", name),
+        );
         // Check return type
 
         let ret_t: Vec<Type> = match self.peek() {
@@ -385,19 +439,18 @@ impl<'a> Parser<'a> {
             param_types: types,
             ret_type: ret_t,
         };
-        self.expect(Token::LBrace)?;
+        let lbrace_span = self.expect(Token::LBrace)?;
         // Parse Body
         let body = Block {
             stmts: self.parse_block(),
         };
 
         // Pushing function body but registering the error
-        match self.expect(Token::RBrace) {
-            Ok(_) => {}
-            Err(e) => {
-                self.errors.push(e);
-            }
-        }
+        self.expect_closing(
+            Token::RBrace,
+            lbrace_span,
+            format!("body of function '{}'", name),
+        );
 
         // Construct Type
 
@@ -443,7 +496,7 @@ impl<'a> Parser<'a> {
                     } else if !matches!(self.peek(), Token::RParen | Token::LBrace | Token::Eof) {
                         let tok = self.peek().clone();
                         let span = self.peek_span();
-                        self.errors.push(ParserError::UnexpectedToken(
+                        self.diagnostic_build(ParserError::UnexpectedToken(
                             "Expected ',' or ')'".to_string(),
                             tok,
                             span,
@@ -452,7 +505,7 @@ impl<'a> Parser<'a> {
                     }
                 }
                 Err(e) => {
-                    self.errors.push(e);
+                    self.diagnostic_build(e);
                     self.sync_param();
                 }
             }
@@ -481,7 +534,7 @@ impl<'a> Parser<'a> {
             _ => {
                 let tok = self.peek().clone();
                 let span = self.peek_span();
-                self.errors.push(ParserError::UnexpectedToken(
+                self.diagnostic_build(ParserError::UnexpectedToken(
                     "Expected a type".to_string(),
                     tok.clone(),
                     span.clone(),
@@ -510,8 +563,8 @@ impl<'a> Parser<'a> {
         // Parse array type
         let mut end_span = span_ty.clone();
         while let Token::LBrack = self.peek() {
-            self.consume();
-            end_span = self.expect(Token::RBrack)?;
+            let (_, lbrack_span) = self.consume();
+            end_span = self.expect_closing(Token::RBrack, lbrack_span, "array type");
             ty = Type::Array {
                 elem_type: Box::new(ty),
             }
@@ -525,7 +578,7 @@ impl<'a> Parser<'a> {
     fn sync_statement(&mut self) {
         let mut depth = 0usize;
         while !self.is_eof() {
-            match self.peek() {
+            match self.peek() { 
                 Token::Semicolon if depth == 0 => {
                     self.consume();
                     return;
@@ -552,7 +605,7 @@ impl<'a> Parser<'a> {
             // If there is an else without a matching if, we report the error and keep parsing the block.
             if *self.peek() == Token::Else {
                 let (tok, span) = self.consume();
-                self.errors.push(ParserError::UnexpectedToken(
+                self.diagnostic_build(ParserError::UnexpectedToken(
                     "'else' without a matching 'if'".to_string(),
                     tok,
                     span,
@@ -562,7 +615,7 @@ impl<'a> Parser<'a> {
             match self.parse_statement() {
                 Ok(stmt) => stmts.push(stmt),
                 Err(e) => {
-                    self.errors.push(e);
+                    self.diagnostic_build(e);
                     self.sync_statement();
                     // An `else` at statement level of a block has no `if` to
                     // attach to: drop it, otherwise this loop makes no progress.
@@ -587,13 +640,17 @@ impl<'a> Parser<'a> {
         // Check for array dimensions
         let mut dims = Vec::new();
         while *self.peek() == Token::LBrack {
-            self.consume(); // [
+            let (_, lbrack_span) = self.consume(); // [
             let dim_expr = if *self.peek() != Token::RBrack {
                 Some(self.parse_expression(0)) // parse e.g. 3, n, etc.
             } else {
                 None
             };
-            self.expect(Token::RBrack)?;
+            self.expect_closing(
+                Token::RBrack,
+                lbrack_span,
+                format!("array dimension of '{}'", name),
+            );
             dims.push(dim_expr);
         }
 
@@ -680,7 +737,7 @@ impl<'a> Parser<'a> {
                             if rhs.is_empty() {
                                 let tok = self.peek().clone();
                                 let span = self.peek_span();
-                                self.errors.push(ParserError::UnexpectedToken(
+                                self.diagnostic_build(ParserError::UnexpectedToken(
                                     "Expected expression on right-hand side of assignment"
                                         .to_string(),
                                     tok,
@@ -709,24 +766,12 @@ impl<'a> Parser<'a> {
                 let span_start = self.expect(Token::LBrace)?;
                 let block = self.parse_block();
 
-                let span_end = match self.expect(Token::RBrace){
-                    Ok(span) => span,
-                    Err(e) => {
-                        self.errors.push(e);
-                        Span {
-                            start: self.input_length,
-                            end: self.input_length,
-                        }
-                    }
-                };
+                let span_end = self.expect_closing(Token::RBrace, span_start.clone(), "block");
                 // The lexer only inserts the terminating semicolon when a newline
                 // follows `}`, so in `} else {` there is none.
                 if *self.peek() != Token::Else {
-                    match self.expect(Token::Semicolon){
-                        Ok(_) => {}
-                        Err(e) => {
-                            self.errors.push(e);
-                        }
+                    if let Err(e) = self.expect(Token::Semicolon) {
+                        self.diagnostic_build(e);
                     }
                 }
                 let kind = StatementKind::Compound(Block { stmts: block });
@@ -793,13 +838,17 @@ impl<'a> Parser<'a> {
         let mut dims = Vec::new();
         let mut span_end = base_span;
         while *self.peek() == Token::LBrack {
-            self.consume(); // [
+            let (_, lbrack_span) = self.consume(); // [
             let dim_expr = if *self.peek() != Token::RBrack {
                 Some(self.parse_expression(0)) // parse e.g. 3, n, etc.
             } else {
                 None
             };
-            span_end = self.expect(Token::RBrack)?;
+            span_end = self.expect_closing(
+                Token::RBrack,
+                lbrack_span,
+                format!("array dimension of '{}'", name),
+            );
             dims.push(dim_expr);
         }
 
@@ -823,9 +872,9 @@ impl<'a> Parser<'a> {
     fn parse_procedure(&mut self) -> PResult<Statement> {
         debug!("Parsing procedure");
         let (name, span_name) = self.expect_id()?;
-        self.expect(Token::LParen)?;
+        let lparen_span = self.expect(Token::LParen)?;
         let args = self.parse_sep_list_comma(Token::RParen, |p| Ok(p.parse_expression(0)))?;
-        let span_end = self.expect(Token::RParen)?;
+        let span_end = self.expect_closing(Token::RParen, lparen_span, format!("call to '{}'", name));
         self.expect(Token::Semicolon)?;
         let kind = StatementKind::Procedure { name, args };
         Ok(Statement {
@@ -840,7 +889,7 @@ impl<'a> Parser<'a> {
             Err(e) => {
                 self.sync_statement();
                 let span = e.span().clone();
-                self.errors.push(e);
+                self.diagnostic_build(e);
                 Statement {
                     kind: StatementKind::Compound(Block { stmts: vec![] }),
                     span,
@@ -934,7 +983,7 @@ impl<'a> Parser<'a> {
             Ok(exp) => exp,
             Err(e) => {
                 let span = e.span().clone();
-                self.errors.push(e);
+                self.diagnostic_build(e);
                 self.sync_lhs_expression();
                 Expression {
                     kind: ExpressionKind::Error,
@@ -1002,9 +1051,10 @@ impl<'a> Parser<'a> {
             match self.peek() {
                 //a[]
                 Token::LBrack => {
-                    self.consume();
+                    let (_, lbrack_span) = self.consume();
                     let idx = self.parse_expression(0);
-                    let span_end = self.expect(Token::RBrack)?;
+                    let span_end =
+                        self.expect_closing(Token::RBrack, lbrack_span, "array subscript");
                     let expr_span = expr.span.clone();
                     let kind = ExpressionKind::Subscript(Box::new(expr), Box::new(idx));
                     expr = Expression {
@@ -1025,10 +1075,14 @@ impl<'a> Parser<'a> {
                 }
                 // function call
                 Token::LParen => {
-                    self.consume();
+                    let (_, lparen_span) = self.consume();
                     let args =
                         self.parse_sep_list_comma(Token::RParen, |p| Ok(p.parse_expression(0)))?;
-                    let span_end = self.expect(Token::RParen)?;
+                    let call_ctx = match &expr.kind {
+                        ExpressionKind::Var(name) => format!("call to '{}'", name),
+                        _ => "function call".to_string(),
+                    };
+                    let span_end = self.expect_closing(Token::RParen, lparen_span, call_ctx);
                     if let ExpressionKind::Var(name) = expr.kind {
                         let kind = ExpressionKind::Call { name, args };
                         expr = Expression {
@@ -1165,11 +1219,12 @@ impl<'a> Parser<'a> {
             Token::False => (ExpressionKind::Bool(false), span_tok),
             Token::LParen => {
                 let expr = self.parse_expression(0);
-                let span_rparen = self.expect(Token::RParen)?;
+                let span_rparen =
+                    self.expect_closing(Token::RParen, span_tok.clone(), "parenthesized expression");
                 (expr.kind, span_tok.merge(&span_rparen))
             }
             Token::LBrace => {
-                let expr = self.parse_array_literal()?;
+                let expr = self.parse_array_literal(span_tok.clone())?;
                 (expr.kind, expr.span.merge(&span_tok))
             }
             Token::StringLiteral(lit) => (self.parse_string_literal(&lit), span_tok),
@@ -1184,10 +1239,10 @@ impl<'a> Parser<'a> {
         Ok(Expression { kind, span })
     }
 
-    fn parse_array_literal(&mut self) -> PResult<Expression> {
+    fn parse_array_literal(&mut self, open_span: Span) -> PResult<Expression> {
         let elems =
             self.parse_sep_list_comma_trailing(Token::RBrace, |p| Ok(p.parse_expression(0)))?;
-        let span_end = self.expect(Token::RBrace)?;
+        let span_end = self.expect_closing(Token::RBrace, open_span, "array literal");
         Ok(Expression {
             kind: ExpressionKind::ArrayLit(elems),
             span: span_end,
