@@ -118,7 +118,6 @@ pub fn compile(
         program
     };
 
-    
     if stage == Stage::Parse {
         for error in &error_vec {
             print!("{}", error);
@@ -126,7 +125,7 @@ pub fn compile(
         println!("{:?}", ast);
         return Ok(());
     }
-    
+
     // Resolve variables and check for duplicates
     {
         crate::log_separator!("Resolving");
@@ -139,7 +138,6 @@ pub fn compile(
             let (line, col) = source_map.get_span_location(&error.kind.span());
             error_vec.push(error);
         }
-        
 
         for error in &error_vec {
             print!("{}", error);
@@ -152,7 +150,7 @@ pub fn compile(
         })?;*/
     }
     crate::log_separator!("Typechecking");
-    
+
     // Typecheck
     let _tcheck_span = span!(Level::INFO, "Typecheck").entered();
 
@@ -172,7 +170,7 @@ pub fn compile(
     if stage == Stage::Validate {
         return Ok(());
     }
-    
+
     let error_count = error_vec.len();
     if error_count > 0 {
         let error_count = error_vec.len();
@@ -182,7 +180,7 @@ pub fn compile(
     crate::log_separator!("IR Generation");
     // Wtac generation
     let _wtac_span = span!(Level::INFO, "IR").entered();
-    
+
     let mut wgen = WtacGen::new(typechecker);
 
     let w_ast = wgen.generate(ast);

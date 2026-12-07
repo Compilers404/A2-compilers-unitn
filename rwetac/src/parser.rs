@@ -13,8 +13,8 @@
 use core::panic;
 use std::{fmt, vec};
 
-use crate::error::{Diagnostic, Severity};
 use crate::error::ErrorKind::Parse;
+use crate::error::{Diagnostic, Severity};
 use crate::lexer::Lexer;
 use crate::types::Type;
 use crate::util::Merge;
@@ -51,7 +51,12 @@ impl ParserError {
         match self {
             ParserError::UnexpectedToken(_, _, span) => span,
             ParserError::InvalidExpression(_, _, span) => span,
-            ParserError::UnclosedDelimiter { expected: _, found: _, span, context: _} => span
+            ParserError::UnclosedDelimiter {
+                expected: _,
+                found: _,
+                span,
+                context: _,
+            } => span,
         }
     }
 }
@@ -64,13 +69,19 @@ impl fmt::Display for ParserError {
             ParserError::InvalidExpression(msg, e, _) => {
                 writeln!(f, "Invalid Expression: {:?}. {}", e, msg)?
             }
-            ParserError::UnclosedDelimiter { expected, found, context, .. } => {
-                writeln!(
-                    f,
-                    "Unclosed {} — expected '{}', found '{}'{}",
-                    context, expected, found, asi_hint(found)
-                )?
-            }
+            ParserError::UnclosedDelimiter {
+                expected,
+                found,
+                context,
+                ..
+            } => writeln!(
+                f,
+                "Unclosed {} — expected '{}', found '{}'{}",
+                context,
+                expected,
+                found,
+                asi_hint(found)
+            )?,
         }
         Ok(())
     }
@@ -167,12 +178,12 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn diagnostic_build(&mut self, e: ParserError){
-        self.errors.push( Diagnostic { 
-            severity: crate::error::Severity::Error, 
-            secondary_span: None, 
-            suggestion: None, 
-            kind: Parse(e) 
+    fn diagnostic_build(&mut self, e: ParserError) {
+        self.errors.push(Diagnostic {
+            severity: crate::error::Severity::Error,
+            secondary_span: None,
+            suggestion: None,
+            kind: Parse(e),
         });
     }
 
@@ -252,7 +263,10 @@ impl<'a> Parser<'a> {
         };
         self.errors.push(Diagnostic {
             severity: Severity::Error,
-            secondary_span: Some((open_span, format!("Unclosed delimiter for {} opened here", ctx))),
+            secondary_span: Some((
+                open_span,
+                format!("Unclosed delimiter for {} opened here", ctx),
+            )),
             suggestion: Some(format!("Add a matching '{}'", closing)),
             kind: Parse(err),
         });
@@ -356,7 +370,7 @@ impl<'a> Parser<'a> {
         let members = self.parse_members();
 
         self.expect_closing(Token::RBrace, lbrace_span, format!("record '{}'", tag));
-        
+
         Ok(Record {
             tag,
             members,
@@ -578,7 +592,7 @@ impl<'a> Parser<'a> {
     fn sync_statement(&mut self) {
         let mut depth = 0usize;
         while !self.is_eof() {
-            match self.peek() { 
+            match self.peek() {
                 Token::Semicolon if depth == 0 => {
                     self.consume();
                     return;
@@ -874,7 +888,8 @@ impl<'a> Parser<'a> {
         let (name, span_name) = self.expect_id()?;
         let lparen_span = self.expect(Token::LParen)?;
         let args = self.parse_sep_list_comma(Token::RParen, |p| Ok(p.parse_expression(0)))?;
-        let span_end = self.expect_closing(Token::RParen, lparen_span, format!("call to '{}'", name));
+        let span_end =
+            self.expect_closing(Token::RParen, lparen_span, format!("call to '{}'", name));
         self.expect(Token::Semicolon)?;
         let kind = StatementKind::Procedure { name, args };
         Ok(Statement {
@@ -884,7 +899,7 @@ impl<'a> Parser<'a> {
     }
 
     fn block_error_handling(&mut self, block: PResult<Statement>) -> Statement {
-        match block{
+        match block {
             Ok(stmt) => stmt,
             Err(e) => {
                 self.sync_statement();
@@ -902,7 +917,9 @@ impl<'a> Parser<'a> {
         let span_key = self.expect(Token::While)?;
 
         let guard = self.parse_expression(0);
-        if self.peek() == &Token::Semicolon{self.consume();} // consume the semicolon if present
+        if self.peek() == &Token::Semicolon {
+            self.consume();
+        } // consume the semicolon if present
 
         let stmt = self.parse_statement();
         let body_stmt = self.block_error_handling(stmt);
@@ -919,7 +936,9 @@ impl<'a> Parser<'a> {
         let span_key = self.expect(Token::If)?;
 
         let guard = self.parse_expression(0);
-        if self.peek() == &Token::Semicolon{self.consume();} // consume the semicolon if present
+        if self.peek() == &Token::Semicolon {
+            self.consume();
+        } // consume the semicolon if present
 
         let then_block = self.parse_statement();
         let then_stmt = self.block_error_handling(then_block);
@@ -1219,8 +1238,11 @@ impl<'a> Parser<'a> {
             Token::False => (ExpressionKind::Bool(false), span_tok),
             Token::LParen => {
                 let expr = self.parse_expression(0);
-                let span_rparen =
-                    self.expect_closing(Token::RParen, span_tok.clone(), "parenthesized expression");
+                let span_rparen = self.expect_closing(
+                    Token::RParen,
+                    span_tok.clone(),
+                    "parenthesized expression",
+                );
                 (expr.kind, span_tok.merge(&span_rparen))
             }
             Token::LBrace => {

@@ -23,7 +23,7 @@ pub enum Severity {
 }
 
 pub struct Diagnostic {
-    pub severity: Severity,           //we keep only warning and error
+    pub severity: Severity,                     //we keep only warning and error
     pub secondary_span: Option<(Span, String)>, // option because not all the error might need it
     pub suggestion: Option<String>,
     pub kind: ErrorKind,
@@ -61,7 +61,11 @@ impl Display for Diagnostic {
         )?;
 
         if let Some((sec_span, note)) = &self.secondary_span {
-            writeln!(f, "  = note ({}..{}): {}", sec_span.start, sec_span.end, note)?;
+            writeln!(
+                f,
+                "  = note ({}..{}): {}",
+                sec_span.start, sec_span.end, note
+            )?;
         }
 
         if let Some(suggestion) = &self.suggestion {
