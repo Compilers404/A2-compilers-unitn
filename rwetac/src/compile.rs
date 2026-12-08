@@ -95,7 +95,6 @@ pub fn compile(
         let program = parser.parse();
 
         for error in parser.lexical_errors {
-            let crate::token::LexicalError::InvalidToken(ref span) = error;
             error_vec.push(Diagnostic {
                 severity: crate::error::Severity::Error,
                 secondary_span: None,
@@ -112,7 +111,7 @@ pub fn compile(
     };
 
     if stage == Stage::Parse {
-        print_errors(&source_map, &src, error_vec);
+        print_errors(&source_map, src, &mut error_vec);
         println!("{:?}", ast);
         return Ok(());
     }
@@ -137,20 +136,10 @@ pub fn compile(
     let mut typechecker = Typechecker::new();
     // Il Result serve solo ai test: qui leggiamo direttamente tutti gli errori
     let _ = typechecker.typecheck(&ast);
-    for error in &typechecker.errors {
-        let (line, col) = source_map.get_span_location(error.span());
-        error_vec.push(Diagnostic {
-            severity: crate::error::Severity::Error,
-            primary_span: (line, col),
-            message: error.to_string(),
-            secondary_span: None,
-            suggestion: None,
-            kind: ErrorKind::Type(error.clone()),
-        });
-    }
+    error_vec.append(&mut typechecker.errors);
     drop(_tcheck_span);
 
-    print_errors(&source_map, &src, error_vec);
+    print_errors(&source_map, src, &mut error_vec);
 
     // Controllo PRIMA del return di Validate: con errori non si ritorna Ok
     if !error_vec.is_empty() {
@@ -159,12 +148,6 @@ pub fn compile(
 
     if stage == Stage::Validate {
         return Ok(());
-    }
-
-    let error_count = error_vec.len();
-    if error_count > 0 {
-        let error_count = error_vec.len();
-        anyhow::bail!("Compilation failed with {} errors", error_count);
     }
 
     crate::log_separator!("IR Generation");
@@ -230,13 +213,13 @@ pub fn compile(
     Ok(())
 }
 
-fn print_errors(source_map: &SourceMap, src: &Path, mut error_vec: Vec<Diagnostic>){
+fn print_errors(source_map: &SourceMap, src: &Path, error_vec: &mut [Diagnostic]) {
     error_vec.sort_by_key(|d| {
         let span = d.kind.span();
         (span.start, span.end)
     });
 
-    for error in &error_vec {
+    for error in error_vec.iter() {
         error.print_error_rendering(source_map, src);
     }
 }

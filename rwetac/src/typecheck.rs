@@ -18,6 +18,7 @@ use tracing::{debug, instrument};
 
 use crate::{
     ast::*,
+    error::{Diagnostic, ErrorKind, Severity},
     symbols::{Attr, Entry, MemberEntry, RecordEntry, SymbolTable},
     types::{self, Type},
 };
@@ -57,22 +58,30 @@ impl StatementType {
 }
 
 /// An error produced during typechecking.
-#[derive(Debug, Clone)] //Clone permette a typecheck() di tenere tutti gli errori in 
-//self.errors: Vec<TypeError> e allo stesso tempo mantenere la firma pubblica Result<(), TypeError> compatibile con compile.rs
+#[derive(Debug, Clone)]
 pub enum TypeError {
     /// A type mismatch where the expected type is known.
     MismatchedTypes {
         msg: String,
         expected: Type,
         span: logos::Span,
-        suggestion: Option<String>,
     },
     /// A general type error without a single expected type.
     Generic {
         msg: String,
         span: logos::Span,
-        suggestion: Option<String>,
     },
+}
+
+impl From<TypeError> for Diagnostic {
+    fn from(err: TypeError) -> Self {
+        Diagnostic {
+            severity: Severity::Error,
+            secondary_span: None,
+            suggestion: None,
+            kind: ErrorKind::Type(err),
+        }
+    }
 }
 
 impl TypeError {
@@ -80,7 +89,6 @@ impl TypeError {
         TypeError::Generic {
             msg: msg.into(),
             span,
-            suggestion: None,
         }
     }
 
@@ -89,23 +97,24 @@ impl TypeError {
             msg: msg.into(),
             expected,
             span,
-            suggestion: None,
         }
     }
 
-    pub fn with_suggestion(mut self, hint: impl Into<String>) -> Self {
-        let slot = match &mut self {
-            TypeError::MismatchedTypes { suggestion, .. }
-            | TypeError::Generic { suggestion, .. } => suggestion,
-        };
-        *slot = Some(hint.into());
-        self
+    pub fn with_suggestion(self, hint: impl Into<String>) -> Diagnostic {
+        Diagnostic {
+            severity: Severity::Error,
+            secondary_span: None,
+            suggestion: Some(hint.into()),
+            kind: ErrorKind::Type(self),
+        }
     }
 
-    pub fn with_opt_suggestion(self, hint: Option<String>) -> Self {
-        match hint {
-            Some(h) => self.with_suggestion(h),
-            None => self,
+    pub fn with_opt_suggestion(self, hint: Option<String>) -> Diagnostic {
+        Diagnostic {
+            severity: Severity::Error,
+            secondary_span: None,
+            suggestion: hint,
+            kind: ErrorKind::Type(self),
         }
     }
 
@@ -114,29 +123,13 @@ impl TypeError {
             TypeError::MismatchedTypes { span, .. } | TypeError::Generic { span, .. } => span,
         }
     }
-
-    pub fn suggestion(&self) -> Option<&str> {
-        match self {
-            TypeError::MismatchedTypes { suggestion, .. }
-            | TypeError::Generic { suggestion, .. } => suggestion.as_deref(),
-        }
-    }
 }
 
 impl std::fmt::Display for TypeError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            TypeError::MismatchedTypes {
-                msg, suggestion, ..
-            }
-            | TypeError::Generic {
-                msg, suggestion, ..
-            } => {
-                write!(f, "{}", msg)?;
-                if let Some(hint) = suggestion {
-                    write!(f, "\n  help: {}", hint)?;
-                }
-                Ok(())
+            TypeError::MismatchedTypes { msg, .. } | TypeError::Generic { msg, .. } => {
+                write!(f, "{}", msg)
             }
         }
     }
@@ -154,7 +147,7 @@ type TypeResult = Result<(), TypeError>;
 /// pre-registered.
 pub struct Typechecker {
     pub symtab: SymbolTable,
-    pub errors: Vec<TypeError>,
+    pub errors: Vec<Diagnostic>,
     record_names: Vec<String>,
 }
 
@@ -183,8 +176,15 @@ impl Typechecker {
             record_names: Vec::new(),
         }
     }
-    fn emit(&mut self, err: TypeError) {
-        self.errors.push(err);
+    fn emit(&mut self, diag: impl Into<Diagnostic>) {
+        self.errors.push(diag.into());
+    }
+
+    fn first_error_since(&self, start: usize) -> Option<TypeError> {
+        self.errors[start..].iter().find_map(|d| match &d.kind {
+            ErrorKind::Type(err) => Some(err.clone()),
+            _ => None,
+        })
     }
 
     /// Segnala i tipi record mai dichiarati (es. `x: Foo` senza `record Foo`).
@@ -242,8 +242,8 @@ impl Typechecker {
             self.typecheck_declarations(decl);
         }
         debug!(sym_tab = %self.symtab, "Final SymbolTable");
-        if let Some(first) = self.errors.first() {
-            Err(first.clone())
+        if let Some(first) = self.first_error_since(0) {
+            Err(first)
         } else {
             Ok(())
         }
@@ -577,8 +577,8 @@ impl Typechecker {
     ) -> Result<StatementType, TypeError> {
         let err_start = self.errors.len();
         let res = self.check_statement(stmt, ret_t);
-        if self.errors.len() > err_start {
-            Err(self.errors[err_start].clone())
+        if let Some(err) = self.first_error_since(err_start) {
+            Err(err)
         } else {
             Ok(res)
         }
@@ -652,7 +652,7 @@ impl Typechecker {
                 self.check_statement(body, ret_t);
                 StatementType::Unit
             }
-            StatementKind::Procedure { name, args, resolved } => {
+            StatementKind::Procedure { name, args, .. } => {
                 match self.check_fun_args(name, args, &stmt.span) {
                     Type::Error => StatementType::Unit,
                     Type::Tuple { elems } if elems.is_empty() => StatementType::Unit,
@@ -1037,8 +1037,8 @@ impl Typechecker {
     pub fn typecheck_lval(&mut self, l: &LVal) -> Result<Type, TypeError> {
         let err_start = self.errors.len();
         let res = self.check_lval(l);
-        if self.errors.len() > err_start {
-            Err(self.errors[err_start].clone())
+        if let Some(err) = self.first_error_since(err_start) {
+            Err(err)
         } else {
             Ok(res)
         }
@@ -1070,8 +1070,8 @@ impl Typechecker {
     pub fn typecheck_expression(&mut self, expr: &Expression) -> Result<Type, TypeError> {
         let err_start = self.errors.len();
         let t = self.check_expression(expr);
-        if self.errors.len() > err_start {
-            Err(self.errors[err_start].clone())
+        if let Some(err) = self.first_error_since(err_start) {
+            Err(err)
         } else {
             Ok(t)
         }
