@@ -1,0 +1,24 @@
+record Point {
+    x, y : int
+}
+
+exprs(n : int) {
+    a : bool = 1 + true            // E1: binary op int + bool
+    aa : int[] = {1} + {true}      // E2: array types not equal in +
+    b : int = -true                // E3: unary neg on bool
+    c : int[] = {1, false}         // E4: mixed array literal
+    d : int = n[0]                 // E5: index into non-array
+    arr : int[] = {1, 2}
+    e : int = arr[true]            // E6: non-int index
+    p : Point = Point(1, 2)
+    h : int = p.z                  // E7: unknown record field
+    i : int = n.x                  // E8: dot on non-record
+    u : int = _                    // E9: '_' used as a value
+    n = false                      // E10: assignment type mismatch
+    n, n = 1                       // E11: lhs/rhs count mismatch
+    n + 1 = 3                      // E12: LHS is not an lvalue
+}
+
+main(args : int[][]) : int {
+    return 0
+}
