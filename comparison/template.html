@@ -176,7 +176,9 @@
 
     <section class="case">
       <h2>5. <code>05typechecker.eta</code></h2>
-      <p class="desc">Errors 1 to 11 on 36 errors of the typechecker.</p>
+      <p class="desc">// Triggered errors: duplicate record member, nested record, global initializer mismatch, global record, 
+        global array initializer, undefined record type, scalar initializer mismatch, specified dim after unspecified, non-int array dim,
+        array dim with initializer, wrong array initializer type.</p>
 
       <div class="block">
         <div class="label">Source</div>
@@ -195,7 +197,9 @@
     </section>
        <section class="case">
       <h2>6. <code>06typechecker.eta</code></h2>
-      <p class="desc">Errors 12 to 24 on 36 errors of the typechecker.</p>
+      <p class="desc">// Triggered errors: invalid binary op types, mismatched array concatenation types, unary negation on bool,
+         mixed array literal, indexing non-array, non-int array index, unknown record field, field access on non-record, '_' as value, 
+         assignment type mismatch, assignment count mismatch, non-lvalue LHS.</p>
 
       <div class="block">
         <div class="label">Source</div>
@@ -216,7 +220,9 @@
     </section>
        <section class="case">
       <h2>7. <code>07typechecker.eta</code></h2>
-      <p class="desc">Errors 25 to 36 on 36 errors of the typechecker.</p>
+      <p class="desc">// Triggered errors: non-bool if guard, non-bool while guard, procedure as expression, wrong arg count, wrong arg type,
+         tuple into single var, function called as procedure, calling non-function, function used as variable, wrong return type, wrong return count,
+          missing return path; warning: unreachable code after return.</p>
 
       <div class="block">
         <div class="label">Source</div>
@@ -237,7 +243,8 @@
     </section>
        <section class="case">
       <h2>8. <code>08typechecker.eta</code></h2>
-      <p class="desc"> Dead code warnings of the typechecker.</p>
+      <p class="desc"> // Triggered warnings (no errors): unreachable code after return, inside procedure if branch, after bare return, after if/else where both return, 
+        after if/else-if/else chain where all return, after returning block, and inside while body.</p>
 
       <div class="block">
         <div class="label">Source</div>

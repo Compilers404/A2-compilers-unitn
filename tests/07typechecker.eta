@@ -10,32 +10,32 @@ add(a : int, b : int) : int {
 }
 
 f(n : int) : int {
-    if n {                         // E1: If guard not bool
+    if n {
         return 1
     }
-    while 1 {                      // E2: While guard not bool
+    while 1 {
         n = n - 1
     }
-    j : int = proc()               // E3: procedure used as expression
-    k : int = add(1)               // E4: wrong number of args
-    l : int = add(1, true)         // E5: wrong arg type
-    m : int = two()                // E6: tuple into a single var
-    add(1, 2)                      // E7: function used as procedure
-    q : int = n(3)                 // E8: n is not a function
-    r : int = add                  // E9: function used as variable
-    return true                    // E10: wrong return type
+    j : int = proc()
+    k : int = add(1)
+    l : int = add(1, true)
+    m : int = two()
+    add(1, 2)
+    q : int = n(3)
+    r : int = add
+    return true
 }
 
 many() : int {
-    return 1, 2                    // E11: wrong number of return values
+    return 1, 2
 }
 
 early() : int {
-    return 1                       // E12: unreachable code after return
+    return 1
     x : int = 2
 }
 
-nope(n : int) : int {              // E13: not all paths return
+nope(n : int) : int {
     if n > 0 {
         return 1
     }

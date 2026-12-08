@@ -4,21 +4,21 @@ record Point {
 
 record Bad {
     x : int
-    x : int                        // E1: duplicate member in record
-    p : Point                      // E2: record inside record
+    x : int
+    p : Point
 }
 
-g : int = true                     // E3: global initializer mismatch
-gp : Point                         // E4: global record not allowed
-ga : int[] = {1, 2}                // E5: global array with initializer
+g : int = true
+gp : Point
+ga : int[] = {1, 2}
 
 decls() {
-    gh : Ghost                     // E6: record type not defined
-    s : int = true                 // E7: scalar initializer wrong type
-    d1 : int[][3]                  // E8: specified dim after unspecified
-    d2 : int[true]                 // E9: non-int array dimension
-    d3 : int[2] = {1, 2}           // E10: dimension + initializer
-    d4 : int[] = {true}            // E11: wrong array initializer type
+    gh : Ghost
+    s : int = true
+    d1 : int[][3]
+    d2 : int[true]
+    d3 : int[2] = {1, 2}
+    d4 : int[] = {true}
 }
 
 main(args : int[][]) : int {

@@ -1,21 +1,19 @@
-// Test cases that trigger typechecker warnings (unreachable code) without errors.
-
 early_return(x : int) : int {
-    return x + 1                   // W1: statement after return is unreachable
+    return x + 1
     y : int = x * 2
 }
 
 early_proc(n : int) {
     if n > 0 {
-        return                     // W2: unreachable code inside branch of procedure
+        return
         n = n + 1
     }
-    return                         // W3: unreachable code after bare return
+    return
     n = 0
 }
 
 both_branches_return(n : int) : int {
-    if n > 0 {                     // W4: both if/else branches return, code after is unreachable
+    if n > 0 {
         return 1
     } else {
         return -1
@@ -24,7 +22,7 @@ both_branches_return(n : int) : int {
 }
 
 chain_all_return(n : int) : int {
-    if n < 0 {                     // W5: if / else-if / else all return
+    if n < 0 {
         return -1
     } else if n == 0 {
         return 0
@@ -35,7 +33,7 @@ chain_all_return(n : int) : int {
 }
 
 nested_block_return(n : int) : int {
-    {                              // W6: compound block always returns
+    {
         return n * 2
     }
     unused : int = 99
@@ -43,7 +41,7 @@ nested_block_return(n : int) : int {
 
 loop_early_return(n : int) : int {
     while n > 0 {
-        return n                   // W7: unreachable code inside while body
+        return n
         n = n - 1
     }
     return 0
