@@ -65,22 +65,78 @@ pub enum TypeError {
         msg: String,
         expected: Type,
         span: logos::Span,
+        suggestion: Option<String>,
     },
     /// A general type error without a single expected type.
-    Generic { msg: String, span: logos::Span },
+    Generic {
+        msg: String,
+        span: logos::Span,
+        suggestion: Option<String>,
+    },
 }
+
 impl TypeError {
+    pub fn generic(msg: impl Into<String>, span: logos::Span) -> Self {
+        TypeError::Generic {
+            msg: msg.into(),
+            span,
+            suggestion: None,
+        }
+    }
+
+    pub fn mismatched(msg: impl Into<String>, expected: Type, span: logos::Span) -> Self {
+        TypeError::MismatchedTypes {
+            msg: msg.into(),
+            expected,
+            span,
+            suggestion: None,
+        }
+    }
+
+    pub fn with_suggestion(mut self, hint: impl Into<String>) -> Self {
+        let slot = match &mut self {
+            TypeError::MismatchedTypes { suggestion, .. }
+            | TypeError::Generic { suggestion, .. } => suggestion,
+        };
+        *slot = Some(hint.into());
+        self
+    }
+
+    pub fn with_opt_suggestion(self, hint: Option<String>) -> Self {
+        match hint {
+            Some(h) => self.with_suggestion(h),
+            None => self,
+        }
+    }
+
     pub fn span(&self) -> &logos::Span {
         match self {
             TypeError::MismatchedTypes { span, .. } | TypeError::Generic { span, .. } => span,
         }
     }
+
+    pub fn suggestion(&self) -> Option<&str> {
+        match self {
+            TypeError::MismatchedTypes { suggestion, .. }
+            | TypeError::Generic { suggestion, .. } => suggestion.as_deref(),
+        }
+    }
 }
+
 impl std::fmt::Display for TypeError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            TypeError::MismatchedTypes { msg, .. } | TypeError::Generic { msg, .. } => {
-                write!(f, "{}", msg)
+            TypeError::MismatchedTypes {
+                msg, suggestion, ..
+            }
+            | TypeError::Generic {
+                msg, suggestion, ..
+            } => {
+                write!(f, "{}", msg)?;
+                if let Some(hint) = suggestion {
+                    write!(f, "\n  help: {}", hint)?;
+                }
+                Ok(())
             }
         }
     }
@@ -99,6 +155,7 @@ type TypeResult = Result<(), TypeError>;
 pub struct Typechecker {
     pub symtab: SymbolTable,
     pub errors: Vec<TypeError>,
+    record_names: Vec<String>,
 }
 
 impl Default for Typechecker {
@@ -123,10 +180,55 @@ impl Typechecker {
         Typechecker {
             symtab,
             errors: Vec::new(),
+            record_names: Vec::new(),
         }
     }
     fn emit(&mut self, err: TypeError) {
         self.errors.push(err);
+    }
+
+    /// Segnala i tipi record mai dichiarati (es. `x: Foo` senza `record Foo`).
+    /// Né il parser né il resolver controllano i nomi dei tipi.
+    fn check_type_exists(&mut self, t: &Type, span: &logos::Span) {
+        match t {
+            Type::Array { elem_type } => self.check_type_exists(elem_type, span),
+            Type::Record(name) => {
+                let is_record = matches!(
+                    self.symtab.get_opt(name),
+                    Some(Entry {
+                        attr: Attr::Record(_),
+                        ..
+                    })
+                );
+                if !is_record {
+                    let hint = match name.as_str() {
+                        "string" | "String" | "str" => {
+                            "Strings in Eta have type 'int[]'".to_string()
+                        }
+                        "Int" | "integer" | "i32" | "i64" => "Did you mean 'int'?".to_string(),
+                        "Bool" | "boolean" => "Did you mean 'bool'?".to_string(),
+                        _ => {
+                            match closest_match(name, self.record_names.iter().map(String::as_str))
+                            {
+                                Some(best) => format!("Did you mean record '{}'?", best),
+                                None => format!(
+                                    "Define 'record {} {{ ... }}' before using it as a type",
+                                    name
+                                ),
+                            }
+                        }
+                    };
+                    self.emit(
+                        TypeError::generic(
+                            format!("Record type {} is not defined", name),
+                            span.clone(),
+                        )
+                        .with_suggestion(hint),
+                    );
+                }
+            }
+            _ => (),
+        }
     }
     /// Entry point: typechecks an entire program.
     ///
@@ -172,34 +274,53 @@ impl Typechecker {
                 dims,
                 span,
             }) if dims.is_empty() => {
+                self.check_type_exists(var_type, span);
                 if let Type::Record(_) = var_type {
-                    self.emit(TypeError::Generic {
-                        msg: "Global Record declarations are not allowed".to_string(),
-                        span: span.clone(),
-                    });
+                    self.emit(
+                        TypeError::generic("Global Record declarations are not allowed", span.clone())
+                            .with_suggestion(format!(
+                                "Move '{}' inside a function as a local variable, or declare separate global scalar variables",
+                                display_name(name)
+                            )),
+                    );
                 }
                 self.symtab.add_global_var(name.clone(), var_type.clone());
                 if let Some(e) = init.as_ref() {
                     let t = self.check_expression(e);
                     if !is_error(&t) && t != *var_type {
-                        self.emit(TypeError::MismatchedTypes {
-                            msg: "Type of global and its initializer mismatch".to_string(),
-                            expected: var_type.clone(),
-                            span: span.clone(),
-                        });
+                        self.emit(
+                            TypeError::mismatched(
+                                "Type of global and its initializer mismatch",
+                                var_type.clone(),
+                                span.clone(),
+                            )
+                            .with_suggestion(format!(
+                                "Change the type of '{}' to '{}', or provide an initializer of type '{}'",
+                                display_name(name),
+                                t,
+                                var_type
+                            )),
+                        );
                     }
                 }
             }
             // Array globals
             Declaration::Global(vd) => {
+                self.check_type_exists(&vd.var_type, &vd.span);
                 if vd.init.is_some() {
-                    self.emit(TypeError::Generic {
-                        msg: format!(
-                            "Global Array declaration {} is not allowed to have initializer",
-                            vd.name
-                        ),
-                        span: vd.span.clone(),
-                    });
+                    self.emit(
+                        TypeError::generic(
+                            format!(
+                                "Global Array declaration {} is not allowed to have initializer",
+                                vd.name
+                            ),
+                            vd.span.clone(),
+                        )
+                        .with_suggestion(format!(
+                            "Remove the initializer here and initialize '{}' inside a function (e.g., in 'main')",
+                            display_name(&vd.name)
+                        )),
+                    );
                 } else {
                     self.typecheck_arr_decl(vd);
                 }
@@ -232,29 +353,47 @@ impl Typechecker {
 
         for MemberDecl { name, t, span } in &rec.members {
             if seen.contains(name) {
-                self.emit(TypeError::Generic {
-                    msg: format!("Duplicate member in Record {}", rec.tag),
-                    span: span.clone(),
-                });
+                self.emit(
+                    TypeError::generic(
+                        format!("Duplicate member in Record {}", rec.tag),
+                        span.clone(),
+                    )
+                    .with_suggestion(format!(
+                        "Remove or rename the duplicate field '{}' in record '{}'",
+                        name, rec.tag
+                    )),
+                );
                 continue;
             }
             seen.insert(name.clone());
             match t {
                 Type::FunType { .. } => {
-                    self.emit(TypeError::Generic {
-                        msg: format!(
-                            "Function Type not allowed inside records. Record {}",
-                            rec.tag
-                        ),
-                        span: span.clone(),
-                    });
+                    self.emit(
+                        TypeError::generic(
+                            format!(
+                                "Function Type not allowed inside records. Record {}",
+                                rec.tag
+                            ),
+                            span.clone(),
+                        )
+                        .with_suggestion(format!(
+                            "Use a primitive or array type for field '{}'",
+                            name
+                        )),
+                    );
                     continue;
                 }
-                Type::Record(_) => {
-                    self.emit(TypeError::Generic {
-                        msg: "Record Types currently not allowed inside records!.".to_string(),
-                        span: span.clone(),
-                    });
+                Type::Record(inner) => {
+                    self.emit(
+                        TypeError::generic(
+                            "Record Types currently not allowed inside records!.",
+                            span.clone(),
+                        )
+                        .with_suggestion(format!(
+                            "Flatten the fields of '{}' directly into record '{}', or pass them separately",
+                            inner, rec.tag
+                        )),
+                    );
                     continue;
                 }
                 Type::Error | Type::Unknown | Type::Tuple { .. } => continue,
@@ -273,6 +412,7 @@ impl Typechecker {
         }
 
         let rec_entry = RecordEntry { members, align };
+        self.record_names.push(rec.tag.clone());
         self.symtab.add_record(rec.tag.clone(), rec_entry);
     }
     // cambiati i return type in () e sostituito i return err() con self.emit() per permettere di raccogliere tutti gli errori in self.errors
@@ -290,41 +430,12 @@ impl Typechecker {
             _ => panic!("Internal Error: Function has non-function type"),
         };
 
-        // Check with old entry (raccogliamo gli errori prima per rilasciare il borrow su symtab)
-        let old_errs: Vec<TypeError> = if let Some(old_entry) = self.symtab.get_opt(&fun.name) {
-            let mut errs = Vec::new();
-            if old_entry.t != fun.f_type {
-                errs.push(TypeError::Generic {
-                    msg: format!(
-                        "Incompatible function declarations. Old {:?}, New {:?}",
-                        old_entry.t, fun.f_type
-                    ),
-                    span: fun.span.clone(),
-                });
-            }
-            match old_entry.attr {
-                Attr::Fun { defined, .. } => {
-                    if defined {
-                        errs.push(TypeError::Generic {
-                            msg: format!("Function {} was already previously defined", fun.name),
-                            span: fun.span.clone(),
-                        });
-                    }
-                }
-                _ => panic!("Internal Error: Symbols is function but has no function atrributes"),
-            }
-            errs
-        } else {
-            Vec::new()
-        };
-        for err in old_errs {
-            self.emit(err);
-        }
-
+        // I duplicati li segnala già il resolver: qui registriamo e basta
         self.symtab
             .add_fun(fun.name.clone(), fun.f_type.clone(), true);
         // Add parameters to Symbol Table and then check the body
         for (p, ty) in fun.params.iter().zip(params_t.iter()) {
+            self.check_type_exists(ty, &fun.span);
             self.symtab.add_local_var(p.clone(), ty.clone());
         }
         // Add return type as tuple here!
@@ -336,10 +447,17 @@ impl Typechecker {
         // otherwise just return it
         let block_t = self.typecheck_block(&fun.body, &tuple_ret_t);
         if !ret_t.is_empty() && block_t != StatementType::Void {
-            self.emit(TypeError::Generic {
-                msg: "Function block does not have void as its type!".to_string(),
-                span: fun.span.clone(),
-            });
+            self.emit(
+                TypeError::generic(
+                    "Function block does not have void as its type!",
+                    fun.span.clone(),
+                )
+                .with_suggestion(format!(
+                    "Ensure every path in '{}' ends with a 'return' returning ({}) (check for a missing 'else' branch)",
+                    fun.name,
+                    format_type_list(ret_t)
+                )),
+            );
         }
     }
     // cambia il return type in () e sostituito i return err() con self.emit() per permettere di raccogliere tutti gli errori in self.errors7
@@ -424,12 +542,15 @@ impl Typechecker {
         for s in preceding_stmts {
             let stmt_t = self.check_statement(s, ret_t);
             if stmt_t != StatementType::Unit {
-                self.emit(TypeError::Generic {
-                    msg:
-                        "This statement always returns, so the statements after it are unreachable"
-                            .to_string(),
-                    span: s.span.clone(),
-                });
+                self.emit(
+                    TypeError::generic(
+                        "This statement always returns, so the statements after it are unreachable",
+                        s.span.clone(),
+                    )
+                    .with_suggestion(
+                        "Remove the statements after this 'return', or move this 'return' to the end of the block",
+                    ),
+                );
                 has_void = true;
             }
         }
@@ -467,6 +588,7 @@ impl Typechecker {
         match &stmt.kind {
             StatementKind::Return(es) => self.typecheck_return(es, &stmt.span, ret_t),
             StatementKind::LocalDecl(vd) => {
+                self.check_type_exists(&vd.var_type, &vd.span);
                 self.symtab
                     .add_local_var(vd.name.clone(), vd.var_type.clone());
                 if vd.dims.is_empty() {
@@ -486,11 +608,19 @@ impl Typechecker {
             } => {
                 let e_t = self.check_expression(guard);
                 if !is_error(&e_t) && e_t != Type::Bool {
-                    self.emit(TypeError::MismatchedTypes {
-                        msg: format!("Guard of If has to have Type bool. Found {}", e_t),
-                        expected: Type::Bool,
-                        span: guard.span.clone(),
-                    });
+                    let hint = if e_t == Type::Int {
+                        "Eta does not coerce 'int' to 'bool'; use an explicit comparison such as '<expr> != 0'"
+                    } else {
+                        "Use a 'bool' expression as the 'if' condition"
+                    };
+                    self.emit(
+                        TypeError::mismatched(
+                            format!("Guard of If has to have Type bool. Found {}", e_t),
+                            Type::Bool,
+                            guard.span.clone(),
+                        )
+                        .with_suggestion(hint),
+                    );
                 }
 
                 let then_t = self.check_statement(then_br, ret_t);
@@ -505,11 +635,19 @@ impl Typechecker {
             StatementKind::While { guard, body } => {
                 let e_t = self.check_expression(guard);
                 if !is_error(&e_t) && e_t != Type::Bool {
-                    self.emit(TypeError::MismatchedTypes {
-                        msg: format!("Guard of While has to have Type bool. Found {}", e_t),
-                        expected: Type::Bool,
-                        span: guard.span.clone(),
-                    });
+                    let hint = if e_t == Type::Int {
+                        "Eta does not coerce 'int' to 'bool'; use an explicit comparison such as '<expr> != 0'"
+                    } else {
+                        "Use a 'bool' expression as the 'while' condition"
+                    };
+                    self.emit(
+                        TypeError::mismatched(
+                            format!("Guard of While has to have Type bool. Found {}", e_t),
+                            Type::Bool,
+                            guard.span.clone(),
+                        )
+                        .with_suggestion(hint),
+                    );
                 }
                 self.check_statement(body, ret_t);
                 StatementType::Unit
@@ -518,11 +656,22 @@ impl Typechecker {
                 match self.check_fun_args(name, args, &stmt.span) {
                     Type::Error => StatementType::Unit,
                     Type::Tuple { elems } if elems.is_empty() => StatementType::Unit,
-                    _ => {
-                        self.emit(TypeError::Generic {
-                            msg: "Procedure call needs empty return type".to_string(),
-                            span: stmt.span.clone(),
-                        });
+                    other => {
+                        let n = match other {
+                            Type::Tuple { elems } => elems.len(),
+                            _ => 1,
+                        };
+                        let underscores = vec!["_"; n].join(", ");
+                        self.emit(
+                            TypeError::generic(
+                                "Procedure call needs empty return type",
+                                stmt.span.clone(),
+                            )
+                            .with_suggestion(format!(
+                                "Assign the return value(s) or discard them with '{} = {}(...)'",
+                                underscores, name
+                            )),
+                        );
                         StatementType::Unit
                     }
                 }
@@ -555,27 +704,54 @@ impl Typechecker {
             (Type::Tuple { elems: elems1 }, Type::Tuple { elems: ret_elems }) => {
                 if elems1.len() != ret_elems.len() {
                     if !elems1.iter().any(is_error) {
-                        self.emit(TypeError::MismatchedTypes {
-                            msg: format!(
-                                "Return has wrong type!. Number of types do not match. Found {:?}",
-                                elems1
-                            ),
-                            expected: ret_t.clone(),
-                            span: span.clone(),
-                        });
+                        let hint = if ret_elems.is_empty() {
+                            "This is a procedure (no return type); use a bare 'return'".to_string()
+                        } else {
+                            format!(
+                                "Return {} value(s) of type ({}), or update the function signature",
+                                ret_elems.len(),
+                                format_type_list(ret_elems)
+                            )
+                        };
+                        self.emit(
+                            TypeError::mismatched(
+                                format!(
+                                    "Return has wrong type!. Number of types do not match. Found {:?}",
+                                    elems1
+                                ),
+                                ret_t.clone(),
+                                span.clone(),
+                            )
+                            .with_suggestion(hint),
+                        );
                     }
                 } else if !elems1
                     .iter()
                     .zip(ret_elems.iter())
                     .all(|(a, b)| is_error(a) || a == b)
                 {
-                    self.emit(TypeError::Generic {
-                    msg: format!(
-                        "One Return type does not match with the return statement. Found {:?}. Expected {:?}",
-                        elems1, ret_elems
-                    ),
-                    span: span.clone(),
-                });
+                    let hint = elems1
+                        .iter()
+                        .zip(ret_elems.iter())
+                        .enumerate()
+                        .find(|(_, (a, b))| !is_error(a) && a != b)
+                        .map(|(i, (a, b))| {
+                            if ret_elems.len() == 1 {
+                                format!("Return a value of type '{}' instead of '{}'", b, a)
+                            } else {
+                                format!("Return value {} has type '{}', expected '{}'", i + 1, a, b)
+                            }
+                        });
+                    self.emit(
+                        TypeError::generic(
+                            format!(
+                                "One Return type does not match with the return statement. Found {:?}. Expected {:?}",
+                                elems1, ret_elems
+                            ),
+                            span.clone(),
+                        )
+                        .with_opt_suggestion(hint),
+                    );
                 }
                 StatementType::Void
             }
@@ -599,16 +775,31 @@ impl Typechecker {
                     let es_unfold = Self::unfold_tuple_types(elems.clone());
                     if es_unfold.len() != 1 {
                         if !es_unfold.iter().any(is_error) {
-                            self.emit(TypeError::MismatchedTypes {
-                            msg: format!(
-                                "Initializer has wrong Tuple type. Length does not works. Found {}",
-                                Type::Tuple {
-                                    elems: elems.clone()
-                                }
-                            ),
-                            expected: vd.var_type.clone(),
-                            span: e.span.clone(),
-                        });
+                            let hint = if es_unfold.len() > 1 {
+                                let rest = vec!["_"; es_unfold.len() - 1].join(", ");
+                                format!(
+                                    "Use a multi-assignment to unpack all {} values (e.g., '{}: {}, {} = ...')",
+                                    es_unfold.len(),
+                                    display_name(&vd.name),
+                                    es_unfold[0],
+                                    rest
+                                )
+                            } else {
+                                format!("Provide a value of type '{}'", vd.var_type)
+                            };
+                            self.emit(
+                                TypeError::mismatched(
+                                    format!(
+                                        "Initializer has wrong Tuple type. Length does not works. Found {}",
+                                        Type::Tuple {
+                                            elems: elems.clone()
+                                        }
+                                    ),
+                                    vd.var_type.clone(),
+                                    e.span.clone(),
+                                )
+                                .with_suggestion(hint),
+                            );
                         }
                         return StatementType::Unit;
                     }
@@ -617,11 +808,19 @@ impl Typechecker {
                     e_ty.clone()
                 };
                 if !is_error(&e_ty_unfold) && e_ty_unfold != vd.var_type {
-                    self.emit(TypeError::MismatchedTypes {
-                        msg: format!("Initializer has wrong type. Found {}", e_ty.clone()),
-                        expected: vd.var_type.clone(),
-                        span: e.span.clone(),
-                    });
+                    self.emit(
+                        TypeError::mismatched(
+                            format!("Initializer has wrong type. Found {}", e_ty.clone()),
+                            vd.var_type.clone(),
+                            e.span.clone(),
+                        )
+                        .with_suggestion(format!(
+                            "Change the type of '{}' to '{}', or provide a '{}' expression",
+                            display_name(&vd.name),
+                            e_ty_unfold,
+                            vd.var_type
+                        )),
+                    );
                 }
                 StatementType::Unit
             }
@@ -646,10 +845,15 @@ impl Typechecker {
     ) -> StatementType {
         let all_valid_lvals = lhs.iter().all(is_lval);
         if !all_valid_lvals {
-            self.emit(TypeError::Generic {
-                msg: format!("Not all expression on LHS are Lvalues. LVals : {:?}", lhs),
-                span: span.clone(),
-            });
+            self.emit(
+                TypeError::generic(
+                    format!("Not all expression on LHS are Lvalues. LVals : {:?}", lhs),
+                    span.clone(),
+                )
+                .with_suggestion(
+                    "Only variables, array elements ('a[i]'), record fields ('r.f'), or '_' can appear on the left-hand side of '='",
+                ),
+            );
         }
 
         let lhs_t: Vec<Type> = lhs.iter().map(|s| self.check_lval(s)).collect();
@@ -662,13 +866,27 @@ impl Typechecker {
         let rhs_t_unfolded = Self::unfold_tuple_types(rhs_t);
         if lhs_t.len() != rhs_t_unfolded.len() {
             if !lhs_t.iter().any(is_error) && !rhs_t_unfolded.iter().any(is_error) {
-                self.emit(TypeError::Generic {
-                    msg: format!(
-                        "Amount of Lvalues and rhs value mismatch. Lvals: {:?}, RVals: {:?}",
-                        lhs, rhs
-                    ),
-                    span: span.clone(),
-                });
+                let hint = if lhs_t.len() < rhs_t_unfolded.len() {
+                    format!(
+                        "Add {} more target(s) on the left-hand side (use '_' to ignore extra values)",
+                        rhs_t_unfolded.len() - lhs_t.len()
+                    )
+                } else {
+                    format!(
+                        "Provide {} value(s) on the right-hand side, or remove extra targets from the left-hand side",
+                        lhs_t.len()
+                    )
+                };
+                self.emit(
+                    TypeError::generic(
+                        format!(
+                            "Amount of Lvalues and rhs value mismatch. Lvals: {:?}, RVals: {:?}",
+                            lhs, rhs
+                        ),
+                        span.clone(),
+                    )
+                    .with_suggestion(hint),
+                );
             }
             return StatementType::Unit;
         }
@@ -677,13 +895,33 @@ impl Typechecker {
             .zip(rhs_t_unfolded.iter())
             .all(|(l, r)| Self::eq_mod_unknown(l, r))
         {
-            self.emit(TypeError::Generic {
-                msg: format!(
-                    "Types of LHS and RHS are mismatched. LHS: {:?} RHS: {:?}",
-                    lhs_t, rhs_t_unfolded
-                ),
-                span: span.clone(),
-            });
+            let hint = lhs_t
+                .iter()
+                .zip(rhs_t_unfolded.iter())
+                .enumerate()
+                .find(|(_, (l, r))| !Self::eq_mod_unknown(l, r))
+                .map(|(i, (l, r))| {
+                    if lhs_t.len() == 1 {
+                        format!("Assign a value of type '{}' instead of '{}'", l, r)
+                    } else {
+                        format!(
+                            "Target {} expects '{}', but RHS expression has type '{}'",
+                            i + 1,
+                            l,
+                            r
+                        )
+                    }
+                });
+            self.emit(
+                TypeError::generic(
+                    format!(
+                        "Types of LHS and RHS are mismatched. LHS: {:?} RHS: {:?}",
+                        lhs_t, rhs_t_unfolded
+                    ),
+                    span.clone(),
+                )
+                .with_opt_suggestion(hint),
+            );
         }
         StatementType::Unit
     }
@@ -715,13 +953,18 @@ impl Typechecker {
         debug!("Inside array initialzer");
         let dims_bool: Vec<bool> = vd.dims.iter().map(|d| d.is_some()).collect();
         if !Self::dim_check(&dims_bool) {
-            self.emit(TypeError::Generic {
-                msg: format!(
-                    "A specified dimension cannot follow after an unspecified one, Array {}",
-                    vd.name
+            self.emit(
+                TypeError::generic(
+                    format!(
+                        "A specified dimension cannot follow after an unspecified one, Array {}",
+                        vd.name
+                    ),
+                    vd.span.clone(),
+                )
+                .with_suggestion(
+                    "Place all sized dimensions before unsized ones (e.g., 'int[3][]' instead of 'int[][3]')",
                 ),
-                span: vd.span.clone(),
-            });
+            );
         }
 
         // Only Int indices allowed!
@@ -732,20 +975,30 @@ impl Typechecker {
             .map(|e| self.check_expression(e))
             .collect();
         if !dims_e.iter().all(|e_t| is_error(e_t) || *e_t == Type::Int) {
-            self.emit(TypeError::Generic {
-                msg: format!("Non-Int value used as Index into Array!, Array {}", vd.name),
-                span: vd.span.clone(),
-            });
+            self.emit(
+                TypeError::generic(
+                    format!("Non-Int value used as Index into Array!, Array {}", vd.name),
+                    vd.span.clone(),
+                )
+                .with_suggestion("Use an 'int' expression for every array dimension size"),
+            );
         }
 
         // If dimension is specified an initializer is not allowed!
         let has_spec_dim = dims_bool.iter().any(|b| *b);
         match &vd.init {
             Some(e) if has_spec_dim => {
-                self.emit(TypeError::Generic {
-                    msg: "Cannot specify dimensions and initialize array. Not allowed.".to_string(),
-                    span: vd.span.clone(),
-                });
+                self.emit(
+                    TypeError::generic(
+                        "Cannot specify dimensions and initialize array. Not allowed.",
+                        vd.span.clone(),
+                    )
+                    .with_suggestion(format!(
+                        "Either omit the dimension sizes (e.g., '{}: {} = ...') or remove the initializer",
+                        display_name(&vd.name),
+                        vd.var_type
+                    )),
+                );
                 self.check_expression(e);
             }
             Some(e) => {
@@ -757,14 +1010,17 @@ impl Typechecker {
                         // Happens when array is returned by function call
                         Type::Tuple { elems } if elems.len() == 1 && elems[0] == vd.var_type => (),
                         t => {
-                            self.emit(TypeError::MismatchedTypes {
-                                msg: format!(
-                                    "Initializer has wrong type for the array. Found {}",
-                                    t
-                                ),
-                                expected: vd.var_type.clone(),
-                                span: e.span.clone(),
-                            });
+                            self.emit(
+                                TypeError::mismatched(
+                                    format!("Initializer has wrong type for the array. Found {}", t),
+                                    vd.var_type.clone(),
+                                    e.span.clone(),
+                                )
+                                .with_suggestion(format!(
+                                    "Provide an initializer of type '{}' (or an empty array literal '{{}}')",
+                                    vd.var_type
+                                )),
+                            );
                         }
                     }
                 }
@@ -796,6 +1052,7 @@ impl Typechecker {
             }) if n == "_" => Type::Unknown,
             LVal::E(e) => self.check_expression(e),
             LVal::V(vd) => {
+                self.check_type_exists(&vd.var_type, &vd.span);
                 // add to symbol table
                 self.symtab
                     .add_local_var(vd.name.clone(), vd.var_type.clone());
@@ -807,30 +1064,53 @@ impl Typechecker {
     // mantiene la borrow su symtab per permettere di registrare la variabile anche se ha problemi
 
     /// Typechecks an expression, returning its [`Type`].
-    //#[instrument(skip(self), level = "debug")]
+    ///
+    /// Public wrapper kept for WTAC generation: `Err` holds the first error
+    /// emitted while checking this expression.
     pub fn typecheck_expression(&mut self, expr: &Expression) -> Result<Type, TypeError> {
-        let e = match &expr.kind {
-            ExpressionKind::Var(name) => self.symtab.get(name).t.clone(),
+        let err_start = self.errors.len();
+        let t = self.check_expression(expr);
+        if self.errors.len() > err_start {
+            Err(self.errors[err_start].clone())
+        } else {
+            Ok(t)
+        }
+    }
+
+    /// Typechecks an expression. New errors are emitted; the returned type is
+    /// `Type::Error` when the expression is ill-typed (or already broken).
+    fn check_expression(&mut self, expr: &Expression) -> Type {
+        match &expr.kind {
+            // Nodo rotto dal parser: errore già segnalato, non emettere nulla
+            ExpressionKind::Error => Type::Error,
+            ExpressionKind::Var(name) => self.check_var(name, &expr.span),
             ExpressionKind::Int(_) => Type::Int,
             ExpressionKind::Bool(_) => Type::Bool,
             ExpressionKind::ArrayLit(es) => {
-                let es_t: Vec<Type> = es
-                    .iter()
-                    .map(|e| self.typecheck_expression(e))
-                    .collect::<Result<_, _>>()?;
+                let es_t: Vec<Type> = es.iter().map(|e| self.check_expression(e)).collect();
+                if es_t.iter().any(is_error) {
+                    return Type::Error;
+                }
                 match es_t.as_slice() {
                     [] => Type::Array {
                         elem_type: Box::new(Type::Unknown),
                     }, // {} case
                     [x, rest @ ..] => {
                         if !rest.iter().all(|e_t| *x == *e_t) {
-                            return Err(TypeError::Generic {
-                                msg: format!(
-                                    "Not all elements in array literal have same type. Types: {:?}",
-                                    es_t
-                                ),
-                                span: expr.span.clone(),
-                            });
+                            self.emit(
+                                TypeError::generic(
+                                    format!(
+                                        "Not all elements in array literal have same type. Types: {:?}",
+                                        es_t
+                                    ),
+                                    expr.span.clone(),
+                                )
+                                .with_suggestion(format!(
+                                    "Make all elements in the array literal have the same type (the first element is '{}')",
+                                    x
+                                )),
+                            );
+                            return Type::Error;
                         }
                         Type::Array {
                             elem_type: Box::new(x.clone()),
@@ -838,206 +1118,357 @@ impl Typechecker {
                     }
                 }
             }
-            ExpressionKind::Unary(UnaryOp::Neg, e) => {
-                let e_ty = self.typecheck_expression(e)?;
-                if e_ty != Type::Int {
-                    return Err(TypeError::MismatchedTypes {
-                        msg: format!("Expression has wrong type in Unary. Found {}", e_ty),
-                        expected: Type::Int,
-                        span: expr.span.clone(),
-                    });
+            ExpressionKind::Unary(op, e) => {
+                let e_ty = self.check_expression(e);
+                if is_error(&e_ty) {
+                    return Type::Error;
+                }
+                let expected = match op {
+                    UnaryOp::Neg => Type::Int,
+                    UnaryOp::Not => Type::Bool,
+                };
+                if e_ty != expected {
+                    let hint = match (op, &e_ty) {
+                        (UnaryOp::Neg, Type::Bool) => {
+                            "Use '!' for boolean negation (unary '-' requires 'int')".to_string()
+                        }
+                        (UnaryOp::Not, Type::Int) => {
+                            "Use '-' for integer negation or '== 0' to test for zero (unary '!' requires 'bool')"
+                                .to_string()
+                        }
+                        (UnaryOp::Neg, _) => "Unary '-' requires an 'int' operand".to_string(),
+                        (UnaryOp::Not, _) => "Unary '!' requires a 'bool' operand".to_string(),
+                    };
+                    self.emit(
+                        TypeError::mismatched(
+                            format!("Expression has wrong type in Unary. Found {}", e_ty),
+                            expected,
+                            expr.span.clone(),
+                        )
+                        .with_suggestion(hint),
+                    );
+                    return Type::Error;
                 }
                 e_ty
             }
-            ExpressionKind::Unary(UnaryOp::Not, e) => {
-                let e_ty = self.typecheck_expression(e)?;
-                if e_ty != Type::Bool {
-                    return Err(TypeError::MismatchedTypes {
-                        msg: format!("Expression has wrong type in Unary. Found {}", e_ty),
-                        expected: Type::Bool,
-                        span: expr.span.clone(),
-                    });
-                }
-                e_ty
-            }
-            ExpressionKind::Binary(bin_op, e1, e2) => self.typecheck_binary(bin_op, e1, e2)?,
-            ExpressionKind::Call { name, args } => {
-                self.typecheck_fun_call(name, args, &expr.span)?
-            }
+            ExpressionKind::Binary(bin_op, e1, e2) => self.typecheck_binary(bin_op, e1, e2),
+            ExpressionKind::Call { name, args } => self.typecheck_fun_call(name, args, &expr.span),
             ExpressionKind::Subscript(e1, e2) => {
-                let arr_t = self.typecheck_expression(e1)?;
-                let idx_t = self.typecheck_expression(e2)?;
+                let arr_t = self.check_expression(e1);
+                let idx_t = self.check_expression(e2);
+                if is_error(&arr_t) || is_error(&idx_t) {
+                    return Type::Error;
+                }
                 match (&arr_t, &idx_t) {
                     (Type::Array { elem_type }, Type::Int) => *elem_type.clone(),
                     (_, Type::Int) => {
-                        return Err(TypeError::Generic {
-                            msg: format!("Trying to Index into non-array. Found {}", arr_t.clone()),
-                            span: expr.span.clone(),
-                        });
+                        let hint = match &arr_t {
+                            Type::Record(rec_name) => format!(
+                                "Use '.' to access fields of record '{}' (only arrays can be indexed with '[...]')",
+                                rec_name
+                            ),
+                            _ => "Only array types ('T[]') can be indexed with '[...]'".to_string(),
+                        };
+                        self.emit(
+                            TypeError::generic(
+                                format!("Trying to Index into non-array. Found {}", arr_t),
+                                expr.span.clone(),
+                            )
+                            .with_suggestion(hint),
+                        );
+                        Type::Error
                     }
                     (_, _) => {
-                        return Err(TypeError::Generic {
-                            msg: format!("Array Index must be an integer. Found {}", idx_t.clone()),
-                            span: expr.span.clone(),
-                        });
+                        self.emit(
+                            TypeError::generic(
+                                format!("Array Index must be an integer. Found {}", idx_t),
+                                expr.span.clone(),
+                            )
+                            .with_suggestion("Use an expression of type 'int' as the array index"),
+                        );
+                        Type::Error
                     }
                 }
             }
             ExpressionKind::Dot(e, field) => {
-                let e_ty = self.typecheck_expression(e)?;
-                if let Type::Record(name) = e_ty {
-                    match self.symtab.get_attr(&name) {
-                        Attr::Record(rec_entry) => match rec_entry.find(field) {
-                            Some(md) => md.member_t.clone(),
-                            None => {
-                                return Err(TypeError::Generic {
-                                    msg: format!(
-                                        "Field {} does not exist in Record {}",
-                                        field, name
-                                    ),
-                                    span: expr.span.clone(),
-                                });
-                            }
-                        },
-                        _ => panic!("Internal Error: Record with non- record attribute"),
+                let e_ty = self.check_expression(e);
+                if is_error(&e_ty) {
+                    return Type::Error;
+                }
+                let Type::Record(name) = &e_ty else {
+                    let hint = if is_arr(&e_ty) && field == "length" {
+                        "In Eta, get an array's length with 'length(arr)' instead of 'arr.length'"
+                            .to_string()
+                    } else {
+                        format!("Field access '.{}' is only valid on record values", field)
+                    };
+                    self.emit(
+                        TypeError::generic(
+                            format!("Expression in Dot has to be Record Type! Found {}", e_ty),
+                            expr.span.clone(),
+                        )
+                        .with_suggestion(hint),
+                    );
+                    return Type::Error;
+                };
+                // get_opt invece di get_attr: il record potrebbe non esistere
+                let lookup = match self.symtab.get_opt(name) {
+                    Some(Entry {
+                        attr: Attr::Record(rec),
+                        ..
+                    }) => match rec.find(field) {
+                        Some(m) => Ok(Some(m.member_t.clone())),
+                        None => {
+                            let fields: Vec<String> =
+                                rec.members.iter().map(|(n, _)| n.clone()).collect();
+                            Err(fields)
+                        }
+                    },
+                    _ => Ok(None),
+                };
+                match lookup {
+                    Ok(Some(t)) => t,
+                    Err(fields) => {
+                        let hint = if fields.is_empty() {
+                            format!("Record '{}' defines no fields", name)
+                        } else if let Some(best) =
+                            closest_match(field, fields.iter().map(String::as_str))
+                        {
+                            format!(
+                                "Did you mean '.{}'? Available fields on '{}': {}",
+                                best,
+                                name,
+                                fields.join(", ")
+                            )
+                        } else {
+                            format!("Available fields on '{}': {}", name, fields.join(", "))
+                        };
+                        self.emit(
+                            TypeError::generic(
+                                format!("Field {} does not exist in Record {}", field, name),
+                                expr.span.clone(),
+                            )
+                            .with_suggestion(hint),
+                        );
+                        Type::Error
                     }
-                } else {
-                    return Err(TypeError::Generic {
-                        msg: "Expression in Dot has to be Record Type!".to_string(),
-                        span: expr.span.clone(),
-                    });
+                    // Record inesistente: già segnalato da check_type_exists
+                    // sulla dichiarazione della variabile, qui silenzio
+                    Ok(None) => Type::Error,
                 }
             }
-            ExpressionKind::Error => todo!(),
+        }
+    }
+
+    /// Type of a variable used as a value.
+    fn check_var(&mut self, name: &str, span: &logos::Span) -> Type {
+        if name == "_" {
+            self.emit(
+                TypeError::generic(
+                    "'_' can only be used on the left-hand side of an assignment",
+                    span.clone(),
+                )
+                .with_suggestion("Replace '_' with a declared variable or value expression"),
+            );
+            return Type::Error;
+        }
+        let lookup = match self.symtab.get_opt(name) {
+            // Il resolver ha già segnalato "Undefined Variable": silenzio
+            None => return Type::Error,
+            Some(Entry {
+                t,
+                attr: Attr::Local | Attr::Global,
+            }) => Ok(t.clone()),
+            Some(Entry {
+                attr: Attr::Fun { .. },
+                ..
+            }) => Err(format!(
+                "To call '{}', add parentheses: '{}(...)'",
+                name, name
+            )),
+            Some(Entry {
+                attr: Attr::Record(_),
+                ..
+            }) => Err(format!(
+                "To construct a '{}', call its constructor: '{}(...)'",
+                name, name
+            )),
         };
-        Ok(e)
+        match lookup {
+            Ok(t) => t,
+            Err(hint) => {
+                self.emit(
+                    TypeError::generic(
+                        format!("{} is a function or a record, not a variable", name),
+                        span.clone(),
+                    )
+                    .with_suggestion(hint),
+                );
+                Type::Error
+            }
+        }
     }
 
     /// Typechecks a function call expression.
     ///
     /// Rejects calls to functions with no return value (those are procedure calls
     /// and must appear as statements).
-    fn typecheck_fun_call(
-        &mut self,
-        name: &str,
-        args: &[Expression],
-        span: &logos::Span,
-    ) -> Result<Type, TypeError> {
-        match self.check_fun_args(name, args, span)? {
-            Type::Tuple { elems } if elems.is_empty() => Err(TypeError::Generic {
-                msg: format!(
-                    "Function call needs non-empty return type. Function was {}",
-                    name
-                ),
-                span: span.clone(),
-            }),
-            t @ Type::Tuple { .. } => Ok(t),
-            // NEW CHANGE. FUNCTIONS WITH ONE RETURN VALUE RETURN THAT LIKE INT AND NOT (INT)
-            t => Ok(t),
+    fn typecheck_fun_call(&mut self, name: &str, args: &[Expression], span: &logos::Span) -> Type {
+        match self.check_fun_args(name, args, span) {
+            Type::Tuple { elems } if elems.is_empty() => {
+                self.emit(
+                    TypeError::generic(
+                        format!(
+                            "Function call needs non-empty return type. Function was {}",
+                            name
+                        ),
+                        span.clone(),
+                    )
+                    .with_suggestion(format!(
+                        "Call '{}(...)' as a standalone statement instead of in an expression, or add a return type to '{}'",
+                        name, name
+                    )),
+                );
+                Type::Error
+            }
+            t => t,
         }
     }
 
     /// Shared helper for function and procedure calls. Verifies that argument
     /// types match the parameter types in the function signature.
-    fn check_fun_args(
-        &mut self,
-        name: &str,
-        args: &[Expression],
-        span: &logos::Span,
-    ) -> Result<Type, TypeError> {
-        let args_t: Vec<Type> = args
-            .iter()
-            .map(|arg| self.typecheck_expression(arg))
-            .collect::<Result<_, _>>()?;
-        let (param_t, ret_t) = match self.symtab.get(name) {
-            Entry {
+    fn check_fun_args(&mut self, name: &str, args: &[Expression], span: &logos::Span) -> Type {
+        let args_t: Vec<Type> = args.iter().map(|arg| self.check_expression(arg)).collect();
+
+        // Copiamo la firma per rilasciare il borrow su symtab prima di emit()
+        let sig: Result<(Vec<Type>, Vec<Type>), Type> = match self.symtab.get_opt(name) {
+            // Il resolver ha già segnalato "Function ... was not declared": silenzio
+            None => return Type::Error,
+            Some(Entry {
                 t:
                     Type::FunType {
                         param_types,
                         ret_type,
                     },
                 attr: Attr::Fun { .. },
-            } => (param_types, ret_type),
+            }) => Ok((param_types.clone(), ret_type.clone())),
             // Record Constructor!
-            Entry {
+            Some(Entry {
                 t,
                 attr: Attr::Record(rec_entry),
-            } => {
-                let mut param_types = Vec::new();
-                for (_, mem_entry) in &rec_entry.members {
-                    param_types.push(mem_entry.member_t.clone());
-                }
-                // meh that clone is annoying
-                (&param_types.clone(), &vec![t.clone()])
-            }
-
-            Entry {
-                t: Type::FunType { .. },
-                ..
-            } => panic!("Internal Error: Function has non-function and non-record attribute!"),
-            _ => panic!("Function has non-function Type!"),
+            }) => Ok((
+                rec_entry
+                    .members
+                    .iter()
+                    .map(|(_, m)| m.member_t.clone())
+                    .collect(),
+                vec![t.clone()],
+            )),
+            // Esiste ma è una variabile (es. x(3) con x: int)
+            Some(Entry { t, .. }) => Err(t.clone()),
         };
+        let (param_t, ret_t) = match sig {
+            Ok(s) => s,
+            Err(var_t) => {
+                self.emit(
+                    TypeError::generic(format!("{} is not a function", name), span.clone())
+                        .with_suggestion(format!(
+                            "'{}' is a variable of type '{}', not a function; remove '(...)' or check the function name",
+                            display_name(name),
+                            var_t
+                        )),
+                );
+                return Type::Error;
+            }
+        };
+
         if param_t.len() != args.len() {
-            return Err(TypeError::Generic {
-                msg: format!(
-                    "Number of arguments provided does not fit with function type.\n Function {} Param Type : {:?} and Arguments {:?}",
-                    name, param_t, args
-                ),
-                span: span.clone(),
-            });
-        }
-        // This does not work. it is an array inside but eq mod unknown is not recursive
-        if !param_t
+            self.emit(
+                TypeError::generic(
+                    format!(
+                        "Number of arguments provided does not fit with function type.\n Function {} Param Type : {:?} and Arguments {:?}",
+                        name, param_t, args
+                    ),
+                    span.clone(),
+                )
+                .with_suggestion(format!(
+                    "'{}' expects {} argument(s) ({}), but {} were passed",
+                    name,
+                    param_t.len(),
+                    format_type_list(&param_t),
+                    args.len()
+                )),
+            );
+        } else if !param_t
             .iter()
-            .zip(args_t)
-            .all(|(t1, t2)| Self::eq_mod_unknown(t1, &t2))
+            .zip(args_t.iter())
+            .all(|(t1, t2)| Self::eq_mod_unknown(t1, t2))
         {
-            return Err(TypeError::Generic {
-                msg: format!(
-                    "Some arguments do not have the the correct type.\n Function {}",
-                    name
-                ),
-                span: span.clone(),
-            });
+            let hint = param_t
+                .iter()
+                .zip(args_t.iter())
+                .enumerate()
+                .find(|(_, (expected, found))| !Self::eq_mod_unknown(expected, found))
+                .map(|(i, (expected, found))| {
+                    format!(
+                        "Argument {} of '{}' expects '{}', but found '{}'",
+                        i + 1,
+                        name,
+                        expected,
+                        found
+                    )
+                });
+            self.emit(
+                TypeError::generic(
+                    format!(
+                        "Some arguments do not have the the correct type.\n Function {}",
+                        name
+                    ),
+                    span.clone(),
+                )
+                .with_opt_suggestion(hint),
+            );
         }
+        // Anche con argomenti sbagliati il tipo di ritorno è noto:
+        // restituirlo evita errori a cascata nel chiamante
         match ret_t.len() {
-            0 => Ok(Type::Tuple { elems: vec![] }), // Used for procedures!
-            1 => Ok(ret_t[0].clone()),
-            _ => Ok(Type::Tuple {
-                elems: ret_t.clone(),
-            }),
+            0 => Type::Tuple { elems: vec![] }, // Used for procedures!
+            1 => ret_t[0].clone(),
+            _ => Type::Tuple { elems: ret_t },
         }
     }
 
     /// Typechecks a binary operation. Arithmetic operators require `int` operands,
     /// comparison operators require matching types and return `bool`, and
     /// logical operators require `bool` operands.
-    fn typecheck_binary(
-        &mut self,
-        op: &BinOp,
-        e1: &Expression,
-        e2: &Expression,
-    ) -> Result<Type, TypeError> {
-        let e1_ty = self.typecheck_expression(e1)?;
-        let e2_ty = self.typecheck_expression(e2)?;
+    fn typecheck_binary(&mut self, op: &BinOp, e1: &Expression, e2: &Expression) -> Type {
+        let e1_ty = self.check_expression(e1);
+        let e2_ty = self.check_expression(e2);
+        if is_error(&e1_ty) || is_error(&e2_ty) {
+            return Type::Error;
+        }
 
-        let res_ty = match op {
+        match op {
             BinOp::Add if is_arr(&e1_ty) && is_arr(&e2_ty) => {
                 if !Self::eq_mod_unknown(&e1_ty, &e2_ty) {
-                    return Err(TypeError::Generic {
-                        msg: format!("Array Types are not equal. Found {} and {}", e1_ty, e2_ty),
-                        span: e1.span.clone(),
-                    });
+                    self.emit(
+                        TypeError::generic(
+                            format!("Array Types are not equal. Found {} and {}", e1_ty, e2_ty),
+                            e1.span.clone(),
+                        )
+                        .with_suggestion(format!(
+                            "Both sides of array concatenation '+' must have the same array type (found '{}' and '{}')",
+                            e1_ty, e2_ty
+                        )),
+                    );
+                    return Type::Error;
                 }
-                // Since types are equal we know that they have same dimension
-                // If unknown was used we want the more specific type
-                // Or is that handled in the statement Similar for function callsS
                 Self::unify(&e1_ty, &e2_ty)
             }
             BinOp::Add | BinOp::Sub | BinOp::Mult | BinOp::Div | BinOp::Mod
                 if e1_ty == Type::Int && e2_ty == Type::Int =>
             {
-                e1_ty
+                Type::Int
             }
             BinOp::Lt | BinOp::Leq | BinOp::Gt | BinOp::Geq
                 if e1_ty == Type::Int && e2_ty == Type::Int =>
@@ -1047,16 +1478,36 @@ impl Typechecker {
             BinOp::And | BinOp::Or if e1_ty == Type::Bool && e2_ty == Type::Bool => Type::Bool,
             BinOp::Eq | BinOp::Neq if e1_ty == e2_ty => Type::Bool,
             _ => {
-                return Err(TypeError::Generic {
-                    msg: format!(
-                        "Binary Operation with invalid Type! e1 : {} e2 : {}",
-                        e1_ty, e2_ty
+                let sym = binop_str(op);
+                let hint = match op {
+                    BinOp::Add => {
+                        "Use two 'int' operands or two arrays of the same type with '+'".to_string()
+                    }
+                    BinOp::Sub | BinOp::Mult | BinOp::Div | BinOp::Mod => {
+                        format!("Use two 'int' operands with '{}'", sym)
+                    }
+                    BinOp::Lt | BinOp::Leq | BinOp::Gt | BinOp::Geq => {
+                        format!("Use two 'int' operands with '{}'", sym)
+                    }
+                    BinOp::And | BinOp::Or => format!("Use two 'bool' operands with '{}'", sym),
+                    BinOp::Eq | BinOp::Neq => format!(
+                        "Both sides of '{}' must have the same type (found '{}' and '{}')",
+                        sym, e1_ty, e2_ty
                     ),
-                    span: e1.span.clone(),
-                });
+                };
+                self.emit(
+                    TypeError::generic(
+                        format!(
+                            "Binary Operation with invalid Type! e1 : {} e2 : {}",
+                            e1_ty, e2_ty
+                        ),
+                        e1.span.clone(),
+                    )
+                    .with_suggestion(hint),
+                );
+                Type::Error
             }
-        };
-        Ok(res_ty)
+        }
     }
 }
 
@@ -1086,4 +1537,72 @@ fn is_error(t: &Type) -> bool {
         Type::Tuple { elems } => elems.iter().any(is_error),
         _ => false,
     }
+}
+
+/// Rimuove il suffisso `.N` aggiunto dal resolver (es. `n.2` -> `n`).
+fn display_name(name: &str) -> &str {
+    name.split('.').next().unwrap_or(name)
+}
+
+/// Formatta una lista di tipi in modo leggibile (`int, bool`).
+fn format_type_list(tys: &[Type]) -> String {
+    tys.iter()
+        .map(|t| t.to_string())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Rappresentazione sorgente di un operatore binario (`BinOp` non implementa `Display`).
+fn binop_str(op: &BinOp) -> &'static str {
+    match op {
+        BinOp::Add => "+",
+        BinOp::Sub => "-",
+        BinOp::Mult => "*",
+        BinOp::Div => "/",
+        BinOp::Mod => "%",
+        BinOp::And => "&",
+        BinOp::Or => "|",
+        BinOp::Lt => "<",
+        BinOp::Leq => "<=",
+        BinOp::Gt => ">",
+        BinOp::Geq => ">=",
+        BinOp::Eq => "==",
+        BinOp::Neq => "!=",
+    }
+}
+
+/// Distanza di Levenshtein per suggerimenti "Did you mean ...?".
+fn levenshtein(a: &str, b: &str) -> usize {
+    let b_chars: Vec<char> = b.chars().collect();
+    let mut prev: Vec<usize> = (0..=b_chars.len()).collect();
+    let mut curr = vec![0; b_chars.len() + 1];
+    for (i, ca) in a.chars().enumerate() {
+        curr[0] = i + 1;
+        for (j, &cb) in b_chars.iter().enumerate() {
+            let cost = usize::from(ca != cb);
+            curr[j + 1] = (prev[j + 1] + 1).min(curr[j] + 1).min(prev[j] + cost);
+        }
+        std::mem::swap(&mut prev, &mut curr);
+    }
+    prev[b_chars.len()]
+}
+
+/// Trova il candidato più simile entro distanza <= 2 (<= 1 per nomi brevi).
+fn closest_match<'a>(
+    needle: &str,
+    candidates: impl IntoIterator<Item = &'a str>,
+) -> Option<&'a str> {
+    let max_dist = match needle.len() {
+        0 | 1 => 0,
+        2 | 3 => 1,
+        _ => 2,
+    };
+    candidates
+        .into_iter()
+        .filter_map(|c| {
+            let d = levenshtein(needle, c);
+            (d > 0 && d <= max_dist).then_some((d, c))
+        })
+        .min_by_key(|(d, c)| (*d, *c))
+        .map(|(_, c)| c)
 }

@@ -123,7 +123,6 @@ pub fn compile(
         program
     };
 
-    
     if stage == Stage::Parse {
         for error in &error_vec {
             print!("{}", error);
@@ -131,7 +130,7 @@ pub fn compile(
         println!("{:?}", ast);
         return Ok(());
     }
-    
+
     // Resolve variables and check for duplicates
     {
         crate::log_separator!("Resolving");
@@ -151,11 +150,6 @@ pub fn compile(
                 kind: ErrorKind::Resolve(error),
             });
         }
-        
-
-        for error in &error_vec {
-            print!("{}", error);
-        }
 
         /*.map_err(|e| {
             let (line, col) = source_map.get_span_location(&e.span);
@@ -164,37 +158,45 @@ pub fn compile(
         })?;*/
     }
     crate::log_separator!("Typechecking");
-    
+
     // Typecheck
     let _tcheck_span = span!(Level::INFO, "Typecheck").entered();
 
     let mut typechecker = Typechecker::new();
-    typechecker.typecheck(&ast).map_err(|e| {
-        let msg = match e {
-            crate::typecheck::TypeError::MismatchedTypes { msg, span, .. }
-            | crate::typecheck::TypeError::Generic { msg, span } => {
-                let (line, col) = source_map.get_span_location(&span);
-                format!("Type Error at {}:{}.  {}", line, col, msg)
-            }
-        };
-        anyhow::anyhow!("Typechecking failed: {}", msg)
-    })?;
-
+    // Il Result serve solo ai test: qui leggiamo direttamente tutti gli errori
+    let _ = typechecker.typecheck(&ast);
+    for error in &typechecker.errors {
+        let (line, col) = source_map.get_span_location(error.span());
+        error_vec.push(Diagnostic {
+            severity: crate::error::Severity::Error,
+            primary_span: (line, col),
+            message: error.to_string(),
+            secondary_span: None,
+            suggestion: None,
+            kind: ErrorKind::Type(error.clone()),
+        });
+    }
     drop(_tcheck_span);
+
+    // Stampa tutti gli errori (lexer, parser, resolver, typechecker) in ordine di posizione
+    error_vec.sort_by_key(|d| d.primary_span);
+    for error in &error_vec {
+        print!("{}", error);
+    }
+
+    // Controllo PRIMA del return di Validate: con errori non si ritorna Ok
+    if !error_vec.is_empty() {
+        anyhow::bail!("Compilation failed with {} errors", error_vec.len());
+    }
+
     if stage == Stage::Validate {
         return Ok(());
-    }
-    
-    let error_count = error_vec.len();
-    if error_count > 0 {
-        let error_count = error_vec.len();
-        anyhow::bail!("Compilation failed with {} errors", error_count);
     }
 
     crate::log_separator!("IR Generation");
     // Wtac generation
     let _wtac_span = span!(Level::INFO, "IR").entered();
-    
+
     let mut wgen = WtacGen::new(typechecker);
 
     let w_ast = wgen.generate(ast);
