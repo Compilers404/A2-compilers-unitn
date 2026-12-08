@@ -61,13 +61,13 @@ impl SourceMap {
 
         let start_idx = self.line_starts[line_num-1];
         let end_idx = if line_num == self.line_starts.len(){
-            self._source.len()-1
+            self._source.len()
         }
         else{
             self.line_starts[line_num]-1
         };
 
-        if self._source.is_char_boundary(start_idx) && self._source.is_char_boundary(end_idx) {
+        if start_idx <= end_idx && self._source.is_char_boundary(start_idx) && self._source.is_char_boundary(end_idx) {
             let line = &self._source[start_idx..end_idx];
             line.strip_suffix('\r').unwrap_or(line).to_string()
         } else {

@@ -18,6 +18,7 @@ use tracing::{Level, info, span};
 use crate::emitter;
 use crate::error::Diagnostic;
 use crate::error::ErrorKind;
+use crate::error::Severity;
 use crate::lexer;
 use crate::opt::optimizer;
 use crate::parser;
@@ -95,6 +96,7 @@ pub fn compile(
         let program = parser.parse();
 
         for error in parser.lexical_errors {
+            let crate::token::LexicalError::InvalidToken( ref _span) = error;
             error_vec.push(Diagnostic {
                 severity: crate::error::Severity::Error,
                 secondary_span: None,
@@ -139,15 +141,15 @@ pub fn compile(
     error_vec.append(&mut typechecker.errors);
     drop(_tcheck_span);
 
-    print_errors(&source_map, src, &mut error_vec);
-
-    // Controllo PRIMA del return di Validate: con errori non si ritorna Ok
-    if !error_vec.is_empty() {
-        anyhow::bail!("Compilation failed with {} errors", error_vec.len());
-    }
+    let error_count = error_vec.len();
+    let can_continue = print_errors(&source_map, src, &mut error_vec);
 
     if stage == Stage::Validate {
         return Ok(());
+    }
+
+    if !can_continue {
+        anyhow::bail!("Compilation failed with {} errors", error_count);
     }
 
     crate::log_separator!("IR Generation");
@@ -213,15 +215,21 @@ pub fn compile(
     Ok(())
 }
 
-fn print_errors(source_map: &SourceMap, src: &Path, error_vec: &mut [Diagnostic]) {
+fn print_errors(source_map: &SourceMap, src: &Path, error_vec: &mut [Diagnostic]) -> bool{
     error_vec.sort_by_key(|d| {
         let span = d.kind.span();
         (span.start, span.end)
     });
 
+    let mut can_continue = true;
     for error in error_vec.iter() {
+        if let Severity::Error = error.severity{
+            can_continue = false;
+        }
         error.print_error_rendering(source_map, src);
     }
+
+    can_continue
 }
 
 /// Prints per-function WTAC instruction counts for `--count`.

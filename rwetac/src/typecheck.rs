@@ -82,6 +82,7 @@ impl From<TypeError> for Diagnostic {
             kind: ErrorKind::Type(err),
         }
     }
+    
 }
 
 impl TypeError {
@@ -585,15 +586,18 @@ impl Typechecker {
         for s in preceding_stmts {
             let stmt_t = self.check_statement(s, ret_t);
             if stmt_t != StatementType::Unit {
-                self.emit(
-                    TypeError::generic(
+                self.emit(Diagnostic {
+                    severity: Severity::Warning,
+                    secondary_span: None,
+                    suggestion: Some(
+                        "Remove the statements after this 'return', or move this 'return' to the end of the block"
+                            .to_string(),
+                    ),
+                    kind: ErrorKind::Type(TypeError::generic(
                         "This statement always returns, so the statements after it are unreachable",
                         s.span.clone(),
-                    )
-                    .with_suggestion(
-                        "Remove the statements after this 'return', or move this 'return' to the end of the block",
-                    ),
-                );
+                    )),
+                });
                 has_void = true;
             }
         }
@@ -700,7 +704,12 @@ impl Typechecker {
                 self.check_statement(body, ret_t);
                 StatementType::Unit
             }
-            StatementKind::Procedure { name, args, .. } => {
+            StatementKind::Procedure { name, args, resolved } => {
+                // Early return if the current Procedure triggered an error inside the resolver
+                if !resolved {
+                    return StatementType::Unit;
+                }
+                
                 match self.check_fun_args(name, args, &stmt.span) {
                     Type::Error => StatementType::Unit,
                     Type::Tuple { elems } if elems.is_empty() => StatementType::Unit,

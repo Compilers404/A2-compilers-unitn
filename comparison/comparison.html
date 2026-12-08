@@ -84,15 +84,14 @@
 </head>
 <body>
   <header>
-    <h1> Compilers A2: Better Diagnostics</h1>
+    <h1> Assignment 2: Better Diagnostics</h1>
     <p class="subtitle">Before-and-after comparison across broken Eta programs.</p>
   </header>
   <main>
     <section class="case">
       <h2>1. <code>01parse.eta</code></h2>
-      <p class="desc">This test focuses on delimiters mismatch: a block is not thrown away if the right brace is missing, and a list of parameters is not thrown away it the right parenthesis is missing.
-        <br>
-        In addition, the first line contains a Lexical Error, which is not blocking anymore.  
+      <p class="desc">
+        This test focuses on non-blocking lexical errors (<code>$</code>) and delimiter/type/expression recovery: unclosed brackets, parentheses, and braces (in array types/dimensions, parameter lists, calls, subscripts, array literals, and an unclosed <code>record</code> at EOF) report the matching opening location without discarding the enclosing construct. It also tests missing parameter separators, missing types, and empty or malformed expressions (<code>x = ;</code>, <code>1 + * 2</code>).
       </p>
 
       <div class="block">
@@ -139,44 +138,184 @@
 
       <div class="block">
         <div class="label after">After (our compiler)</div>
-        <pre class="term">Error (0..1): Invalid token
-Error (12..14): Unclosed array dimension of 'g' - expected ']', found ';'. Note the line break here was turned into a statement separator, so this `;` is not in the source. If this line was meant to continue the previous one, end the previous line with the operator or comma
-  = note (9..10): Unclosed delimiter for array dimension of 'g' opened here
-  = help: Add a matching ']'
-Error (47..48): Unexpected Token ';'! Expected a type
-Error (94..95): Unclosed parameter list of function 'broken_params' - expected ')', found '{'
-  = note (77..78): Unclosed delimiter for parameter list of function 'broken_params' opened here
-  = help: Add a matching ')'
-Error (133..134): Unexpected Token 'b'! Expected ',' or ')'
-Error (149..150): Unclosed array type - expected ']', found ')'
-  = note (148..149): Unclosed delimiter for array type opened here
-  = help: Add a matching ']'
-Error (237..238): Unclosed parenthesized expression - expected ')', found ';'. Note the line break here was turned into a statement separator, so this `;` is not in the source. If this line was meant to continue the previous one, end the previous line with the operator or comma
-  = note (231..232): Unclosed delimiter for parenthesized expression opened here
-  = help: Add a matching ')'
-Error (256..257): Unclosed array subscript - expected ']', found ';'. Note the line break here was turned into a statement separator, so this `;` is not in the source. If this line was meant to continue the previous one, end the previous line with the operator or comma
-  = note (254..255): Unclosed delimiter for array subscript opened here
-  = help: Add a matching ']'
-Error (288..289): Unclosed call to 'broken_params' - expected ')', found ';'. Note the line break here was turned into a statement separator, so this `;` is not in the source. If this line was meant to continue the previous one, end the previous line with the operator or comma
-  = note (283..284): Unclosed delimiter for call to 'broken_params' opened here
-  = help: Add a matching ')'
-Error (301..302): Unclosed call to 'bar' - expected ')', found ';'. Note the line break here was turned into a statement separator, so this `;` is not in the source. If this line was meant to continue the previous one, end the previous line with the operator or comma
-  = note (296..297): Unclosed delimiter for call to 'bar' opened here
-  = help: Add a matching ')'
-Error (328..329): Unclosed array literal - expected '}', found ';'. Note the line break here was turned into a statement separator, so this `;` is not in the source. If this line was meant to continue the previous one, end the previous line with the operator or comma
-  = note (320..321): Unclosed delimiter for array literal opened here
-  = help: Add a matching '}'
-Error (345..346): Unexpected Token '='! Expected a type
-Error (358..359): Unexpected Token ';'! Expected expression on right-hand side of assignment
-Error (372..373): Unexpected Token '*'! Primary Expression not possible!
-Error (433..433): Unclosed record 'Unclosed' - expected '}', found 'EOF'
-  = note (408..409): Unclosed delimiter for record 'Unclosed' opened here
-  = help: Add a matching '}'
-Error (433..433): Unexpected Token 'EOF'! Expected ';'
-Error (293..302): Procedure bar not declared!
+        <pre class="term"><span style="color:#f7768e;font-weight:700">Error</span>: Invalid token
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\01parse.eta": 1:1
+<span style="color:#7dcfff;font-weight:700">1</span> <span style="color:#7dcfff;font-weight:700">|</span> $ 
+  <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">^ </span>
 
-thread 'main' (24132) panicked at rwetac\src\types.rs:136:13:
-Internal Error: Function, Tuple, Unknown and Error types have no alignment
+<span style="color:#f7768e;font-weight:700">Error</span>: Unclosed array dimension of 'g' - expected ']', found ';'. Note the line break here was turned into a statement separator, so this `;` is not in the source. If this line was meant to continue the previous one, end the previous line with the operator or comma
+
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\01parse.eta": 2:10
+<span style="color:#7dcfff;font-weight:700">2</span> <span style="color:#7dcfff;font-weight:700">|</span> g: int[10
+  <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">         </span>
+<span style="color:#7dcfff;font-weight:700">3</span> <span style="color:#7dcfff;font-weight:700">|</span> 
+  <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700"></span>
+<span style="color:#7dcfff;font-weight:700">4</span> <span style="color:#7dcfff;font-weight:700">|</span> record Point {
+  <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">              </span>
+<span style="color:#7dcfff;font-weight:700">= note:</span> Unclosed delimiter for array dimension of 'g' opened here (2:7)
+<span style="color:#7dcfff;font-weight:700">2</span> <span style="color:#7dcfff;font-weight:700">|</span> g: int[10
+  <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">      ^  </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Add a matching ']' 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Unexpected Token ';'! Expected a type
+
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\01parse.eta": 6:8
+<span style="color:#7dcfff;font-weight:700">6</span> <span style="color:#7dcfff;font-weight:700">|</span>     y: ;
+  <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">       ^</span>
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Unclosed parameter list of function 'broken_params' - expected ')', found '{'
+
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\01parse.eta": 10:31
+<span style="color:#7dcfff;font-weight:700">10</span> <span style="color:#7dcfff;font-weight:700">|</span> broken_params(a: int, b: bool {
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">                              ^</span>
+<span style="color:#7dcfff;font-weight:700">= note:</span> Unclosed delimiter for parameter list of function 'broken_params' opened here (10:14)
+<span style="color:#7dcfff;font-weight:700">10</span> <span style="color:#7dcfff;font-weight:700">|</span> broken_params(a: int, b: bool {
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">             ^                 </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Add a matching ')' 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Return has wrong type!. Number of types do not match. Found [Int]
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\01parse.eta": 11:5
+<span style="color:#7dcfff;font-weight:700">11</span> <span style="color:#7dcfff;font-weight:700">|</span>     return a
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">    ^^^^^^  </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> This is a procedure (no return type); use a bare 'return' 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Unexpected Token 'b'! Expected ',' or ')'
+
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\01parse.eta": 14:22
+<span style="color:#7dcfff;font-weight:700">14</span> <span style="color:#7dcfff;font-weight:700">|</span> bad_param_sep(a: int b: bool, c: int[) : int {
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">                     ^                        </span>
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Unclosed array type - expected ']', found ')'
+
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\01parse.eta": 14:38
+<span style="color:#7dcfff;font-weight:700">14</span> <span style="color:#7dcfff;font-weight:700">|</span> bad_param_sep(a: int b: bool, c: int[) : int {
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">                                     ^        </span>
+<span style="color:#7dcfff;font-weight:700">= note:</span> Unclosed delimiter for array type opened here (14:37)
+<span style="color:#7dcfff;font-weight:700">14</span> <span style="color:#7dcfff;font-weight:700">|</span> bad_param_sep(a: int b: bool, c: int[) : int {
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">                                    ^         </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Add a matching ']' 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Cannot specify dimensions and initialize array. Not allowed.
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\01parse.eta": 19:5
+<span style="color:#7dcfff;font-weight:700">19</span> <span style="color:#7dcfff;font-weight:700">|</span>     arr: int[3] = {1, 2, 3}
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">    ^^^^^^^^^^^            </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Either omit the dimension sizes (e.g., 'arr: int[] = ...') or remove the initializer 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Unclosed parenthesized expression - expected ')', found ';'. Note the line break here was turned into a statement separator, so this `;` is not in the source. If this line was meant to continue the previous one, end the previous line with the operator or comma
+
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\01parse.eta": 20:20
+<span style="color:#7dcfff;font-weight:700">20</span> <span style="color:#7dcfff;font-weight:700">|</span>     x: int = (1 + 2
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">                   </span>
+<span style="color:#7dcfff;font-weight:700">21</span> <span style="color:#7dcfff;font-weight:700">|</span>     y: int = arr[0
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">                  </span>
+<span style="color:#7dcfff;font-weight:700">= note:</span> Unclosed delimiter for parenthesized expression opened here (20:14)
+<span style="color:#7dcfff;font-weight:700">20</span> <span style="color:#7dcfff;font-weight:700">|</span>     x: int = (1 + 2
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">             ^     </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Add a matching ')' 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Unclosed array subscript - expected ']', found ';'. Note the line break here was turned into a statement separator, so this `;` is not in the source. If this line was meant to continue the previous one, end the previous line with the operator or comma
+
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\01parse.eta": 21:19
+<span style="color:#7dcfff;font-weight:700">21</span> <span style="color:#7dcfff;font-weight:700">|</span>     y: int = arr[0
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">                  </span>
+<span style="color:#7dcfff;font-weight:700">22</span> <span style="color:#7dcfff;font-weight:700">|</span>     z: int = broken_params(1, 2
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">                               </span>
+<span style="color:#7dcfff;font-weight:700">= note:</span> Unclosed delimiter for array subscript opened here (21:17)
+<span style="color:#7dcfff;font-weight:700">21</span> <span style="color:#7dcfff;font-weight:700">|</span>     y: int = arr[0
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">                ^ </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Add a matching ']' 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Some arguments do not have the the correct type.
+ Function broken_params
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\01parse.eta": 22:14
+<span style="color:#7dcfff;font-weight:700">22</span> <span style="color:#7dcfff;font-weight:700">|</span>     z: int = broken_params(1, 2
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">             ^^^^^^^^^^^^^^^^^^</span>
+<span style="color:#7dcfff;font-weight:700">23</span> <span style="color:#7dcfff;font-weight:700">|</span>     bar(1, 2
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">            </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Argument 2 of 'broken_params' expects 'bool', but found 'int' 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Function call needs non-empty return type. Function was broken_params
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\01parse.eta": 22:14
+<span style="color:#7dcfff;font-weight:700">22</span> <span style="color:#7dcfff;font-weight:700">|</span>     z: int = broken_params(1, 2
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">             ^^^^^^^^^^^^^^^^^^</span>
+<span style="color:#7dcfff;font-weight:700">23</span> <span style="color:#7dcfff;font-weight:700">|</span>     bar(1, 2
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">            </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Call 'broken_params(...)' as a standalone statement instead of in an expression, or add a return type to 'broken_params' 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Unclosed call to 'broken_params' - expected ')', found ';'. Note the line break here was turned into a statement separator, so this `;` is not in the source. If this line was meant to continue the previous one, end the previous line with the operator or comma
+
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\01parse.eta": 22:32
+<span style="color:#7dcfff;font-weight:700">22</span> <span style="color:#7dcfff;font-weight:700">|</span>     z: int = broken_params(1, 2
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">                               </span>
+<span style="color:#7dcfff;font-weight:700">23</span> <span style="color:#7dcfff;font-weight:700">|</span>     bar(1, 2
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">            </span>
+<span style="color:#7dcfff;font-weight:700">= note:</span> Unclosed delimiter for call to 'broken_params' opened here (22:27)
+<span style="color:#7dcfff;font-weight:700">22</span> <span style="color:#7dcfff;font-weight:700">|</span>     z: int = broken_params(1, 2
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">                          ^    </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Add a matching ')' 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Procedure bar not declared!
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\01parse.eta": 23:5
+<span style="color:#7dcfff;font-weight:700">23</span> <span style="color:#7dcfff;font-weight:700">|</span>     bar(1, 2
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">    ^^^^^^^^</span>
+<span style="color:#7dcfff;font-weight:700">24</span> <span style="color:#7dcfff;font-weight:700">|</span>     nums: int[] = {1, 2, 3
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">                          </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Declare bar or use a declared procedure 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Unclosed call to 'bar' - expected ')', found ';'. Note the line break here was turned into a statement separator, so this `;` is not in the source. If this line was meant to continue the previous one, end the previous line with the operator or comma
+
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\01parse.eta": 23:13
+<span style="color:#7dcfff;font-weight:700">23</span> <span style="color:#7dcfff;font-weight:700">|</span>     bar(1, 2
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">            </span>
+<span style="color:#7dcfff;font-weight:700">24</span> <span style="color:#7dcfff;font-weight:700">|</span>     nums: int[] = {1, 2, 3
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">                          </span>
+<span style="color:#7dcfff;font-weight:700">= note:</span> Unclosed delimiter for call to 'bar' opened here (23:8)
+<span style="color:#7dcfff;font-weight:700">23</span> <span style="color:#7dcfff;font-weight:700">|</span>     bar(1, 2
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">       ^    </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Add a matching ')' 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Unclosed array literal - expected '}', found ';'. Note the line break here was turned into a statement separator, so this `;` is not in the source. If this line was meant to continue the previous one, end the previous line with the operator or comma
+
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\01parse.eta": 24:27
+<span style="color:#7dcfff;font-weight:700">24</span> <span style="color:#7dcfff;font-weight:700">|</span>     nums: int[] = {1, 2, 3
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">                          </span>
+<span style="color:#7dcfff;font-weight:700">25</span> <span style="color:#7dcfff;font-weight:700">|</span>     missing_ty: = 10
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">                    </span>
+<span style="color:#7dcfff;font-weight:700">= note:</span> Unclosed delimiter for array literal opened here (24:19)
+<span style="color:#7dcfff;font-weight:700">24</span> <span style="color:#7dcfff;font-weight:700">|</span>     nums: int[] = {1, 2, 3
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">                  ^       </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Add a matching '}' 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Unexpected Token '='! Expected a type
+
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\01parse.eta": 25:17
+<span style="color:#7dcfff;font-weight:700">25</span> <span style="color:#7dcfff;font-weight:700">|</span>     missing_ty: = 10
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">                ^   </span>
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Initializer has wrong type. Found int
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\01parse.eta": 25:19
+<span style="color:#7dcfff;font-weight:700">25</span> <span style="color:#7dcfff;font-weight:700">|</span>     missing_ty: = 10
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">                  ^^</span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Change the type of 'missing_ty' to 'int', or provide a '&lt;error&gt;' expression 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Unexpected Token ';'! Expected expression on right-hand side of assignment
+
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\01parse.eta": 26:9
+<span style="color:#7dcfff;font-weight:700">26</span> <span style="color:#7dcfff;font-weight:700">|</span>     x = ;
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">        ^</span>
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Unexpected Token '*'! Primary Expression not possible!
+
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\01parse.eta": 27:13
+<span style="color:#7dcfff;font-weight:700">27</span> <span style="color:#7dcfff;font-weight:700">|</span>     x = 1 + * 2
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">            ^  </span>
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Unclosed record 'Unclosed' - expected '}', found 'EOF'
+
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\01parse.eta": 34:1
+
+thread 'main' (19668) panicked at rwetac\src\source_map.rs:71:37:
+byte range starts at 433 but ends at 432
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace</pre>
       </div>
     </section>
@@ -184,8 +323,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace</p
     <section class="case">
       <h2>2. <code>02parse.eta</code></h2>
       <p class="desc">
-        This test shows that even when part of a construct is broken, the surrounding statement structure and valid components are still preserved in the AST. For example, if an if condition is invalid, it is recorded as an ExpressionKind::Error node while both branches remain intact. Similarly, if a block contains a completely invalid statement, that statement is dropped from the AST while the remaining valid statements are kept.
-
+        This test focuses on control-flow recovery inside <code>if</code>/<code>else</code> chains: an invalid <code>if</code> guard (<code>&lt; x</code>) becomes an <code>ExpressionKind::Error</code> node while keeping the <code>then</code> branch intact, an invalid <code>else</code> body (<code>1 &amp; 7</code>) is skipped via statement recovery, and a stray <code>else</code> without a matching <code>if</code> is reported while preserving the following block and <code>return</code> statement in the AST.
       </p>
 
       <div class="block">
@@ -213,46 +351,608 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace</p
 
       <div class="block">
         <div class="label after">After (our compiler)</div>
-        <pre class="term">Error (38..39): Unexpected Token '&lt;'! Primary Expression not possible!
-Error (84..86): Unexpected Token ';'! Expected '='. Note the line break here was turned into a statement separator, so this `;` is not in the source. If this line was meant to continue the previous one, end the previous line with the operator or comma
-Error (90..94): Unexpected Token 'else'! 'else' without a matching 'if'
+        <pre class="term"><span style="color:#f7768e;font-weight:700">Error</span>: Unexpected Token '&lt;'! Primary Expression not possible!
 
-thread 'main' (24396) panicked at rwetac\src\typecheck.rs:851:38:
-not yet implemented
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\02parse.eta": 3:8
+<span style="color:#7dcfff;font-weight:700">3</span> <span style="color:#7dcfff;font-weight:700">|</span>     if &lt; x  {
+  <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">       ^     </span>
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Unexpected Token ';'! Expected '='. Note the line break here was turned into a statement separator, so this `;` is not in the source. If this line was meant to continue the previous one, end the previous line with the operator or comma
+
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\02parse.eta": 6:15
+<span style="color:#7dcfff;font-weight:700">6</span> <span style="color:#7dcfff;font-weight:700">|</span>         1 &amp; 7 
+  <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">              </span>
+<span style="color:#7dcfff;font-weight:700">7</span> <span style="color:#7dcfff;font-weight:700">|</span> 
+  <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700"></span>
+<span style="color:#7dcfff;font-weight:700">8</span> <span style="color:#7dcfff;font-weight:700">|</span>     else{
+  <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">         </span>
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Unexpected Token 'else'! 'else' without a matching 'if'
+
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\02parse.eta": 8:5
+<span style="color:#7dcfff;font-weight:700">8</span> <span style="color:#7dcfff;font-weight:700">|</span>     else{
+  <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">    ^^^^ </span></pre>
+      </div>
+    </section>
+
+    <section class="case">
+      <h2>3. <code>03parse.eta</code></h2>
+      <p class="desc">
+        This test covers declaration-level and statement-level recovery across remaining grammar constructs: invalid top-level declarations skipped with brace-depth tracking, malformed record members, ASI line-break continuation hints (<code>+ 2</code>, missing <code>=</code>), invalid postfix calls and field accesses (<code>p.x(1)</code>, <code>p.1</code>), missing unary/return operands, broken <code>while</code> bodies, missing semicolons after compound blocks, and an unclosed function body at EOF.
+      </p>
+
+      <div class="block">
+        <div class="label">Source</div>
+        <pre class="code"><span class="ln"> 1</span> if x { a = 1; b = 2 }
+<span class="ln"> 2</span> 
+<span class="ln"> 3</span> record Vec {
+<span class="ln"> 4</span>     x, y: int
+<span class="ln"> 5</span>     bad int
+<span class="ln"> 6</span>     z: bool
+<span class="ln"> 7</span> }
+<span class="ln"> 8</span> 
+<span class="ln"> 9</span> compute(p: Vec) : int, bool {
+<span class="ln">10</span>     a: int, b = 1, 2
+<span class="ln">11</span>     a, b
+<span class="ln">12</span>     v: int = p.x(1)
+<span class="ln">13</span>     w: int = p.1
+<span class="ln">14</span>     flag: bool = !;
+<span class="ln">15</span>     x: int = 1
+<span class="ln">16</span>         + 2
+<span class="ln">17</span>     while x &lt; 10
+<span class="ln">18</span>         )
+<span class="ln">19</span>     { a = 1; } a = 2
+<span class="ln">20</span>     return a,;
+<span class="ln">21</span> }
+<span class="ln">22</span> 
+<span class="ln">23</span> unclosed_fn() : int {
+<span class="ln">24</span>     return 1</pre>
+      </div>
+
+      <div class="block">
+        <div class="label before">Before (class compiler)</div>
+        <pre class="term">Error: Parsing failed at 1:1. Unexpected Token If! Message: Not a valid Declaration</pre>
+      </div>
+
+      <div class="block">
+        <div class="label after">After (our compiler)</div>
+        <pre class="term"><span style="color:#f7768e;font-weight:700">Error</span>: Unexpected Token 'if'! Not a valid Declaration
+
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\03parse.eta": 1:1
+<span style="color:#7dcfff;font-weight:700">1</span> <span style="color:#7dcfff;font-weight:700">|</span> if x { a = 1; b = 2 }
+  <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">^^                   </span>
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Unexpected Token 'int'! Expected ':'
+
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\03parse.eta": 5:9
+<span style="color:#7dcfff;font-weight:700">5</span> <span style="color:#7dcfff;font-weight:700">|</span>     bad int
+  <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">        ^^^</span>
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Not all expression on LHS are Lvalues. LVals : [V(VarDeclaration { name: "a.1", init: None, var_type: Int, dims: [], span: 111..117 }), E(Expression { kind: Error, span: 119..120 })]
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\03parse.eta": 10:5
+<span style="color:#7dcfff;font-weight:700">10</span> <span style="color:#7dcfff;font-weight:700">|</span>     a: int, b = 1, 2
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">    ^^^^^^^^^^^^^^^^</span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Only variables, array elements ('a[i]'), record fields ('r.f'), or '_' can appear on the left-hand side of '=' 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Undefined Variable b found!
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\03parse.eta": 10:13
+<span style="color:#7dcfff;font-weight:700">10</span> <span style="color:#7dcfff;font-weight:700">|</span>     a: int, b = 1, 2
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">            ^       </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Declare b or use a declared variable 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Unexpected Token ';'! Expected '='. Note the line break here was turned into a statement separator, so this `;` is not in the source. If this line was meant to continue the previous one, end the previous line with the operator or comma
+
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\03parse.eta": 11:9
+<span style="color:#7dcfff;font-weight:700">11</span> <span style="color:#7dcfff;font-weight:700">|</span>     a, b
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">        </span>
+<span style="color:#7dcfff;font-weight:700">12</span> <span style="color:#7dcfff;font-weight:700">|</span>     v: int = p.x(1)
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">                   </span>
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Invalid Expression: Dot(Expression { kind: Var("p"), span: 150..151 }, "x"). Identifer Expected before Function Call
+
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\03parse.eta": 12:14
+<span style="color:#7dcfff;font-weight:700">12</span> <span style="color:#7dcfff;font-weight:700">|</span>     v: int = p.x(1)
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">             ^^^   </span>
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Unexpected Token '1'! Expected identifier
+
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\03parse.eta": 13:16
+<span style="color:#7dcfff;font-weight:700">13</span> <span style="color:#7dcfff;font-weight:700">|</span>     w: int = p.1
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">               ^</span>
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Unexpected Token ';'! Expected an expression
+
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\03parse.eta": 14:19
+<span style="color:#7dcfff;font-weight:700">14</span> <span style="color:#7dcfff;font-weight:700">|</span>     flag: bool = !;
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">                  ^</span>
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Unexpected Token '+'! A statement cannot start with this token. The line break above ended the previous statement. To continue that expression instead, move this token to the end of the previous line
+
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\03parse.eta": 16:9
+<span style="color:#7dcfff;font-weight:700">16</span> <span style="color:#7dcfff;font-weight:700">|</span>         + 2
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">        ^  </span>
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Unexpected Token ')'! Unexpected Token
+
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\03parse.eta": 18:9
+<span style="color:#7dcfff;font-weight:700">18</span> <span style="color:#7dcfff;font-weight:700">|</span>         )
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">        ^</span>
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Unexpected Token 'a'! Expected ';'
+
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\03parse.eta": 19:16
+<span style="color:#7dcfff;font-weight:700">19</span> <span style="color:#7dcfff;font-weight:700">|</span>     { a = 1; } a = 2
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">               ^    </span>
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Unexpected Token ';'! Expected an expression
+
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\03parse.eta": 20:14
+<span style="color:#7dcfff;font-weight:700">20</span> <span style="color:#7dcfff;font-weight:700">|</span>     return a,;
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">             ^</span>
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Unclosed body of function 'unclosed_fn' - expected '}', found 'EOF'
+
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\03parse.eta": 25:1
+
+thread 'main' (28904) panicked at rwetac\src\source_map.rs:71:37:
+byte range starts at 322 but ends at 321
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace</pre>
       </div>
     </section>
 
     <section class="case">
-      <h2>3. <code>test_resolve.eta</code></h2>
+      <h2>4. <code>04resolver.eta</code></h2>
       <p class="desc">TODO: describe what error(s) this program tests.</p>
 
       <div class="block">
         <div class="label">Source</div>
-        <pre class="code"><span class="ln"> 1</span> length(){
-<span class="ln"> 2</span>     a : int = 0
-<span class="ln"> 3</span> }
-<span class="ln"> 4</span> 
-<span class="ln"> 5</span> main(): int {
-<span class="ln"> 6</span>     x: int = 1
-<span class="ln"> 7</span>     x: int = 2
-<span class="ln"> 8</span>     y: int = 1
-<span class="ln"> 9</span>     return x
-<span class="ln">10</span> }</pre>
+        <pre class="code"><span class="ln"> 1</span> global: int = 0;
+<span class="ln"> 2</span> global: bool = true;
+<span class="ln"> 3</span> 
+<span class="ln"> 4</span> length(): int{
+<span class="ln"> 5</span>     return 0
+<span class="ln"> 6</span> }
+<span class="ln"> 7</span> 
+<span class="ln"> 8</span> do_things(){
+<span class="ln"> 9</span>     global = 0
+<span class="ln">10</span> }
+<span class="ln">11</span> 
+<span class="ln">12</span> do_things(b : int){
+<span class="ln">13</span>     global = b
+<span class="ln">14</span> }
+<span class="ln">15</span> 
+<span class="ln">16</span> record Point {
+<span class="ln">17</span>     x, y : int
+<span class="ln">18</span> }
+<span class="ln">19</span> 
+<span class="ln">20</span> record Point {
+<span class="ln">21</span>     x: bool
+<span class="ln">22</span>     y : int
+<span class="ln">23</span> }
+<span class="ln">24</span> 
+<span class="ln">25</span> main(): int {
+<span class="ln">26</span>     abracadabra : int = 0
+<span class="ln">27</span>     abracadabra: int = 1
+<span class="ln">28</span>     abracadabra: int = 8 
+<span class="ln">29</span> 
+<span class="ln">30</span>     pix: int = lenght()
+<span class="ln">31</span>     do_thing()
+<span class="ln">32</span> 
+<span class="ln">33</span>     b : int = 2 + abracadraba
+<span class="ln">34</span> 
+<span class="ln">35</span>     return pxi
+<span class="ln">36</span> }</pre>
       </div>
 
       <div class="block">
         <div class="label before">Before (class compiler)</div>
-        <pre class="term">Error: Resolving failed at 1:1. Function length was already defined</pre>
+        <pre class="term">Error: Resolving failed at 4:1. Function length was already defined</pre>
       </div>
 
       <div class="block">
         <div class="label after">After (our compiler)</div>
-        <pre class="term">Error (0..6): Function length was already defined
-  = help: length is a build-in function and cannot be redeclared. Rename your length declaration
-Error (62..68): Duplicate Variable x found!
-  = note (47..53): x.1 was previously declared here
-  = help: Rename one of the declarations so names are unique</pre>
+        <pre class="term"><span style="color:#f7768e;font-weight:700">Error</span>: Global global already exists!
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\04resolver.eta": 2:1
+<span style="color:#7dcfff;font-weight:700">2</span> <span style="color:#7dcfff;font-weight:700">|</span> global: bool = true;
+  <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">^^^^^^              </span>
+<span style="color:#7dcfff;font-weight:700">= note:</span> global was previously declared here (1:1)
+<span style="color:#7dcfff;font-weight:700">1</span> <span style="color:#7dcfff;font-weight:700">|</span> global: int = 0;
+  <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">^^^^^^          </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Rename one of the declarations so names are unique 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Function length was already defined
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\04resolver.eta": 4:1
+<span style="color:#7dcfff;font-weight:700">4</span> <span style="color:#7dcfff;font-weight:700">|</span> length(): int{
+  <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">^^^^^^        </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> length is a build-in function and cannot be redeclared. Rename your length declaration 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Types of LHS and RHS are mismatched. LHS: [Bool] RHS: [Int]
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\04resolver.eta": 9:5
+<span style="color:#7dcfff;font-weight:700">9</span> <span style="color:#7dcfff;font-weight:700">|</span>     global = 0
+  <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">    ^^^^^^^^^^</span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Assign a value of type 'bool' instead of 'int' 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Function do_things was already defined
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\04resolver.eta": 12:1
+<span style="color:#7dcfff;font-weight:700">12</span> <span style="color:#7dcfff;font-weight:700">|</span> do_things(b : int){
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">^^^^^^^^^          </span>
+<span style="color:#7dcfff;font-weight:700">= note:</span> do_things was previously declared here (8:1)
+<span style="color:#7dcfff;font-weight:700">8</span> <span style="color:#7dcfff;font-weight:700">|</span> do_things(){
+  <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">^^^^^^^^^   </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Rename one of the declarations so top-level names are unique 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Types of LHS and RHS are mismatched. LHS: [Bool] RHS: [Int]
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\04resolver.eta": 13:5
+<span style="color:#7dcfff;font-weight:700">13</span> <span style="color:#7dcfff;font-weight:700">|</span>     global = b
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">    ^^^^^^^^^^</span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Assign a value of type 'bool' instead of 'int' 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Record Point was already defined
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\04resolver.eta": 20:1
+<span style="color:#7dcfff;font-weight:700">20</span> <span style="color:#7dcfff;font-weight:700">|</span> record Point {
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">^^^^^^^^^^^^  </span>
+<span style="color:#7dcfff;font-weight:700">= note:</span> Point was previously declared here (16:1)
+<span style="color:#7dcfff;font-weight:700">16</span> <span style="color:#7dcfff;font-weight:700">|</span> record Point {
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">^^^^^^^^^^^^  </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Rename one of the declarations so top-level names are unique 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Duplicate Variable abracadabra found!
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\04resolver.eta": 27:5
+<span style="color:#7dcfff;font-weight:700">27</span> <span style="color:#7dcfff;font-weight:700">|</span>     abracadabra: int = 1
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">    ^^^^^^^^^^^^^^^^    </span>
+<span style="color:#7dcfff;font-weight:700">= note:</span> abracadabra was previously declared here (26:5)
+<span style="color:#7dcfff;font-weight:700">26</span> <span style="color:#7dcfff;font-weight:700">|</span>     abracadabra : int = 0
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">    ^^^^^^^^^^^^^^^^^    </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Rename one of the declarations so names are unique 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Duplicate Variable abracadabra found!
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\04resolver.eta": 28:5
+<span style="color:#7dcfff;font-weight:700">28</span> <span style="color:#7dcfff;font-weight:700">|</span>     abracadabra: int = 8 
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">    ^^^^^^^^^^^^^^^^     </span>
+<span style="color:#7dcfff;font-weight:700">= note:</span> abracadabra was previously declared here (26:5)
+<span style="color:#7dcfff;font-weight:700">26</span> <span style="color:#7dcfff;font-weight:700">|</span>     abracadabra : int = 0
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">    ^^^^^^^^^^^^^^^^^    </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Rename one of the declarations so names are unique 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Function lenght was not declared!
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\04resolver.eta": 30:16
+<span style="color:#7dcfff;font-weight:700">30</span> <span style="color:#7dcfff;font-weight:700">|</span>     pix: int = lenght()
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">               ^^^^^^^^</span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Did you mean length? 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Procedure do_thing not declared!
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\04resolver.eta": 31:5
+<span style="color:#7dcfff;font-weight:700">31</span> <span style="color:#7dcfff;font-weight:700">|</span>     do_thing()
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">    ^^^^^^^^^^</span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Did you mean do_things? 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Undefined Variable abracadraba found!
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\04resolver.eta": 33:19
+<span style="color:#7dcfff;font-weight:700">33</span> <span style="color:#7dcfff;font-weight:700">|</span>     b : int = 2 + abracadraba
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">                  ^^^^^^^^^^^</span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Did you mean abracadabra? 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Undefined Variable pxi found!
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\04resolver.eta": 35:12
+<span style="color:#7dcfff;font-weight:700">35</span> <span style="color:#7dcfff;font-weight:700">|</span>     return pxi
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">           ^^^</span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Did you mean pix? </pre>
+      </div>
+    </section>
+
+    <section class="case">
+      <h2>4. <code>05typechecker.eta</code></h2>
+      <p class="desc">TODO: describe what error(s) this program tests.</p>
+
+      <div class="block">
+        <div class="label">Source</div>
+        <pre class="code"><span class="ln"> 1</span> 
+<span class="ln"> 2</span>     record Point {
+<span class="ln"> 3</span>         x, y : int
+<span class="ln"> 4</span>     }
+<span class="ln"> 5</span>     
+<span class="ln"> 6</span>     record Bad {
+<span class="ln"> 7</span>         x : int
+<span class="ln"> 8</span>         x : int                        // E1: duplicate member in record
+<span class="ln"> 9</span>         p : Point                      // E2: record inside record
+<span class="ln">10</span>     }
+<span class="ln">11</span> 
+<span class="ln">12</span>     g : int = true                     // E3: global initializer mismatch
+<span class="ln">13</span>     gp : Point                         // E4: global record not allowed
+<span class="ln">14</span>     ga : int[] = {1, 2}                // E5: global array with initializer
+<span class="ln">15</span> 
+<span class="ln">16</span>     proc() {
+<span class="ln">17</span>     }
+<span class="ln">18</span> 
+<span class="ln">19</span>     two() : int, int {
+<span class="ln">20</span>         return 1, 2
+<span class="ln">21</span>     }
+<span class="ln">22</span> 
+<span class="ln">23</span>     add(a : int, b : int) : int {
+<span class="ln">24</span>         return a + b
+<span class="ln">25</span>     }
+<span class="ln">26</span> 
+<span class="ln">27</span>     f(n : int) : int {
+<span class="ln">28</span>         if n {                         // E6: If guard not bool
+<span class="ln">29</span>             return 1
+<span class="ln">30</span>         }
+<span class="ln">31</span>         while 1 {                      // E7: While guard not bool
+<span class="ln">32</span>             n = n - 1
+<span class="ln">33</span>         }
+<span class="ln">34</span>         gh : Ghost                     // E8: record type not defined
+<span class="ln">35</span>         s : int = true                 // E9: scalar initializer wrong type
+<span class="ln">36</span>         a : bool = 1 + true            // E10: binary op int + bool
+<span class="ln">37</span>         aa : int[] = {1} + {true}      // E11: array types not equal in +
+<span class="ln">38</span>         b : int = -true                // E12: unary neg on bool
+<span class="ln">39</span>         c : int[] = {1, false}         // E13: mixed array literal
+<span class="ln">40</span>         d : int = n[0]                 // E14: index into non-array
+<span class="ln">41</span>         arr : int[] = {1, 2}
+<span class="ln">42</span>         e : int = arr[true]            // E15: non-int index
+<span class="ln">43</span>         p : Point = Point(1, 2)
+<span class="ln">44</span>         h : int = p.z                  // E16: unknown record field
+<span class="ln">45</span>         i : int = n.x                  // E17: dot on non-record
+<span class="ln">46</span>         j : int = proc()               // E18: procedure used as expression
+<span class="ln">47</span>         k : int = add(1)               // E19: wrong number of args
+<span class="ln">48</span>         l : int = add(1, true)         // E20: wrong arg type
+<span class="ln">49</span>         m : int = two()                // E21: tuple into a single var
+<span class="ln">50</span>         add(1, 2)                      // E22: function used as procedure
+<span class="ln">51</span>         q : int = n(3)                 // E23: n is not a function
+<span class="ln">52</span>         r : int = add                  // E24: function used as variable
+<span class="ln">53</span>         u : int = _                    // E25: '_' used as a value
+<span class="ln">54</span>         n = false                      // E26: assignment type mismatch
+<span class="ln">55</span>         n, n = 1                       // E27: lhs/rhs count mismatch
+<span class="ln">56</span>         n + 1 = 3                      // E28: LHS is not an lvalue
+<span class="ln">57</span>         d1 : int[][3]                  // E29: specified dim after unspecified
+<span class="ln">58</span>         d2 : int[true]                 // E30: non-int array dimension
+<span class="ln">59</span>         d3 : int[2] = {1, 2}           // E31: dimension + initializer
+<span class="ln">60</span>         d4 : int[] = {true}            // E32: wrong array initializer type
+<span class="ln">61</span>         return true                    // E33: wrong return type
+<span class="ln">62</span>     }
+<span class="ln">63</span> 
+<span class="ln">64</span>     many() : int {
+<span class="ln">65</span>         return 1, 2                    // E34: wrong number of return values
+<span class="ln">66</span>     }
+<span class="ln">67</span> 
+<span class="ln">68</span>     early() : int {
+<span class="ln">69</span>         return 1                       // E35: unreachable code after return
+<span class="ln">70</span>         x : int = 2
+<span class="ln">71</span>     }
+<span class="ln">72</span> 
+<span class="ln">73</span>     nope(n : int) : int {              // E36: not all paths return
+<span class="ln">74</span>         if n &gt; 0 {
+<span class="ln">75</span>             return 1
+<span class="ln">76</span>         }
+<span class="ln">77</span>     }
+<span class="ln">78</span> 
+<span class="ln">79</span>     main(args : int[][]) : int {
+<span class="ln">80</span>         return 0
+<span class="ln">81</span>     }</pre>
+      </div>
+
+      <div class="block">
+        <div class="label before">Before (class compiler)</div>
+        <pre class="term">Error: Typechecking failed: Type Error at 8:9.  Duplicate member in Record Bad</pre>
+      </div>
+
+      <div class="block">
+        <div class="label after">After (our compiler)</div>
+        <pre class="term"><span style="color:#f7768e;font-weight:700">Error</span>: Duplicate member in Record Bad
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\05typechecker.eta": 8:9
+<span style="color:#7dcfff;font-weight:700">8</span> <span style="color:#7dcfff;font-weight:700">|</span>         x : int                        // E1: duplicate member in record
+  <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">        ^^^^^^^                                                         </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Remove or rename the duplicate field 'x' in record 'Bad' 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Record Types currently not allowed inside records!.
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\05typechecker.eta": 9:9
+<span style="color:#7dcfff;font-weight:700">9</span> <span style="color:#7dcfff;font-weight:700">|</span>         p : Point                      // E2: record inside record
+  <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">        ^^^^^^^^^                                                 </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Flatten the fields of 'Point' directly into record 'Bad', or pass them separately 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Type of global and its initializer mismatch
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\05typechecker.eta": 12:5
+<span style="color:#7dcfff;font-weight:700">12</span> <span style="color:#7dcfff;font-weight:700">|</span>     g : int = true                     // E3: global initializer mismatch
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">    ^                                                                    </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Change the type of 'g' to 'bool', or provide an initializer of type 'int' 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Global Record declarations are not allowed
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\05typechecker.eta": 13:5
+<span style="color:#7dcfff;font-weight:700">13</span> <span style="color:#7dcfff;font-weight:700">|</span>     gp : Point                         // E4: global record not allowed
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">    ^^                                                                 </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Move 'gp' inside a function as a local variable, or declare separate global scalar variables 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Global Array declaration ga is not allowed to have initializer
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\05typechecker.eta": 14:5
+<span style="color:#7dcfff;font-weight:700">14</span> <span style="color:#7dcfff;font-weight:700">|</span>     ga : int[] = {1, 2}                // E5: global array with initializer
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">    ^^                                                                     </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Remove the initializer here and initialize 'ga' inside a function (e.g., in 'main') 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Guard of If has to have Type bool. Found int
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\05typechecker.eta": 28:12
+<span style="color:#7dcfff;font-weight:700">28</span> <span style="color:#7dcfff;font-weight:700">|</span>         if n {                         // E6: If guard not bool
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">           ^                                                   </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Eta does not coerce 'int' to 'bool'; use an explicit comparison such as '&lt;expr&gt; != 0' 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Guard of While has to have Type bool. Found int
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\05typechecker.eta": 31:15
+<span style="color:#7dcfff;font-weight:700">31</span> <span style="color:#7dcfff;font-weight:700">|</span>         while 1 {                      // E7: While guard not bool
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">              ^                                                   </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Eta does not coerce 'int' to 'bool'; use an explicit comparison such as '&lt;expr&gt; != 0' 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Record type Ghost is not defined
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\05typechecker.eta": 34:9
+<span style="color:#7dcfff;font-weight:700">34</span> <span style="color:#7dcfff;font-weight:700">|</span>         gh : Ghost                     // E8: record type not defined
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">        ^^^^^^^^^^                                                   </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Define 'record Ghost { ... }' before using it as a type 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Initializer has wrong type. Found bool
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\05typechecker.eta": 35:19
+<span style="color:#7dcfff;font-weight:700">35</span> <span style="color:#7dcfff;font-weight:700">|</span>         s : int = true                 // E9: scalar initializer wrong type
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">                  ^^^^                                                     </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Change the type of 's' to 'bool', or provide a 'int' expression 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Binary Operation with invalid Type! e1 : int e2 : bool
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\05typechecker.eta": 36:20
+<span style="color:#7dcfff;font-weight:700">36</span> <span style="color:#7dcfff;font-weight:700">|</span>         a : bool = 1 + true            // E10: binary op int + bool
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">                   ^                                               </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Use two 'int' operands or two arrays of the same type with '+' 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Array Types are not equal. Found int[] and bool[]
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\05typechecker.eta": 37:22
+<span style="color:#7dcfff;font-weight:700">37</span> <span style="color:#7dcfff;font-weight:700">|</span>         aa : int[] = {1} + {true}      // E11: array types not equal in +
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">                     ^^^                                                 </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Both sides of array concatenation '+' must have the same array type (found 'int[]' and 'bool[]') 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Expression has wrong type in Unary. Found bool
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\05typechecker.eta": 38:19
+<span style="color:#7dcfff;font-weight:700">38</span> <span style="color:#7dcfff;font-weight:700">|</span>         b : int = -true                // E12: unary neg on bool
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">                  ^^^^^                                         </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Use '!' for boolean negation (unary '-' requires 'int') 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Not all elements in array literal have same type. Types: [Int, Bool]
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\05typechecker.eta": 39:21
+<span style="color:#7dcfff;font-weight:700">39</span> <span style="color:#7dcfff;font-weight:700">|</span>         c : int[] = {1, false}         // E13: mixed array literal
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">                    ^^^^^^^^^^                                    </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Make all elements in the array literal have the same type (the first element is 'int') 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Trying to Index into non-array. Found int
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\05typechecker.eta": 40:19
+<span style="color:#7dcfff;font-weight:700">40</span> <span style="color:#7dcfff;font-weight:700">|</span>         d : int = n[0]                 // E14: index into non-array
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">                  ^^^^                                             </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Only array types ('T[]') can be indexed with '[...]' 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Array Index must be an integer. Found bool
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\05typechecker.eta": 42:19
+<span style="color:#7dcfff;font-weight:700">42</span> <span style="color:#7dcfff;font-weight:700">|</span>         e : int = arr[true]            // E15: non-int index
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">                  ^^^^^^^^^                                 </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Use an expression of type 'int' as the array index 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Field z does not exist in Record Point
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\05typechecker.eta": 44:19
+<span style="color:#7dcfff;font-weight:700">44</span> <span style="color:#7dcfff;font-weight:700">|</span>         h : int = p.z                  // E16: unknown record field
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">                  ^^^                                              </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Available fields on 'Point': x, y 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Expression in Dot has to be Record Type! Found int
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\05typechecker.eta": 45:19
+<span style="color:#7dcfff;font-weight:700">45</span> <span style="color:#7dcfff;font-weight:700">|</span>         i : int = n.x                  // E17: dot on non-record
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">                  ^^^                                           </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Field access '.x' is only valid on record values 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Function call needs non-empty return type. Function was proc
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\05typechecker.eta": 46:19
+<span style="color:#7dcfff;font-weight:700">46</span> <span style="color:#7dcfff;font-weight:700">|</span>         j : int = proc()               // E18: procedure used as expression
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">                  ^^^^^^                                                   </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Call 'proc(...)' as a standalone statement instead of in an expression, or add a return type to 'proc' 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Number of arguments provided does not fit with function type.
+ Function add Param Type : [Int, Int] and Arguments [Expression { kind: Int(1), span: 1643..1644 }]
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\05typechecker.eta": 47:19
+<span style="color:#7dcfff;font-weight:700">47</span> <span style="color:#7dcfff;font-weight:700">|</span>         k : int = add(1)               // E19: wrong number of args
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">                  ^^^^^^                                           </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> 'add' expects 2 argument(s) (int, int), but 1 were passed 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Some arguments do not have the the correct type.
+ Function add
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\05typechecker.eta": 48:19
+<span style="color:#7dcfff;font-weight:700">48</span> <span style="color:#7dcfff;font-weight:700">|</span>         l : int = add(1, true)         // E20: wrong arg type
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">                  ^^^^^^^^^^^^                               </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Argument 2 of 'add' expects 'int', but found 'bool' 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Initializer has wrong Tuple type. Length does not works. Found (int, int)
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\05typechecker.eta": 49:19
+<span style="color:#7dcfff;font-weight:700">49</span> <span style="color:#7dcfff;font-weight:700">|</span>         m : int = two()                // E21: tuple into a single var
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">                  ^^^^^                                               </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Use a multi-assignment to unpack all 2 values (e.g., 'm: int, _ = ...') 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Procedure call needs empty return type
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\05typechecker.eta": 50:9
+<span style="color:#7dcfff;font-weight:700">50</span> <span style="color:#7dcfff;font-weight:700">|</span>         add(1, 2)                      // E22: function used as procedure
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">        ^^^^^^^^^                                                        </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Assign the return value(s) or discard them with '_ = add(...)' 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: n.2 is not a function
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\05typechecker.eta": 51:19
+<span style="color:#7dcfff;font-weight:700">51</span> <span style="color:#7dcfff;font-weight:700">|</span>         q : int = n(3)                 // E23: n is not a function
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">                  ^^^^                                            </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> 'n' is a variable of type 'int', not a function; remove '(...)' or check the function name 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: add is a function or a record, not a variable
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\05typechecker.eta": 52:19
+<span style="color:#7dcfff;font-weight:700">52</span> <span style="color:#7dcfff;font-weight:700">|</span>         r : int = add                  // E24: function used as variable
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">                  ^^^                                                   </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> To call 'add', add parentheses: 'add(...)' 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: '_' can only be used on the left-hand side of an assignment
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\05typechecker.eta": 53:19
+<span style="color:#7dcfff;font-weight:700">53</span> <span style="color:#7dcfff;font-weight:700">|</span>         u : int = _                    // E25: '_' used as a value
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">                  ^                                               </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Replace '_' with a declared variable or value expression 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Types of LHS and RHS are mismatched. LHS: [Int] RHS: [Bool]
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\05typechecker.eta": 54:9
+<span style="color:#7dcfff;font-weight:700">54</span> <span style="color:#7dcfff;font-weight:700">|</span>         n = false                      // E26: assignment type mismatch
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">        ^^^^^^^^^                                                      </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Assign a value of type 'int' instead of 'bool' 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Amount of Lvalues and rhs value mismatch. Lvals: [E(Expression { kind: Var("n.2"), span: 2183..2184 }), E(Expression { kind: Var("n.2"), span: 2186..2187 })], RVals: [Expression { kind: Int(1), span: 2190..2191 }]
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\05typechecker.eta": 55:9
+<span style="color:#7dcfff;font-weight:700">55</span> <span style="color:#7dcfff;font-weight:700">|</span>         n, n = 1                       // E27: lhs/rhs count mismatch
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">        ^^^^^^^^                                                     </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Provide 2 value(s) on the right-hand side, or remove extra targets from the left-hand side 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Not all expression on LHS are Lvalues. LVals : [E(Expression { kind: Binary(Add, Expression { kind: Var("n.2"), span: 2253..2254 }, Expression { kind: Int(1), span: 2257..2258 }), span: 2253..2258 })]
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\05typechecker.eta": 56:9
+<span style="color:#7dcfff;font-weight:700">56</span> <span style="color:#7dcfff;font-weight:700">|</span>         n + 1 = 3                      // E28: LHS is not an lvalue
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">        ^^^^^^^^^                                                  </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Only variables, array elements ('a[i]'), record fields ('r.f'), or '_' can appear on the left-hand side of '=' 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: A specified dimension cannot follow after an unspecified one, Array d1.22
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\05typechecker.eta": 57:9
+<span style="color:#7dcfff;font-weight:700">57</span> <span style="color:#7dcfff;font-weight:700">|</span>         d1 : int[][3]                  // E29: specified dim after unspecified
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">        ^^^^^^^^^^^^^                                                         </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Place all sized dimensions before unsized ones (e.g., 'int[3][]' instead of 'int[][3]') 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Non-Int value used as Index into Array!, Array d2.23
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\05typechecker.eta": 58:9
+<span style="color:#7dcfff;font-weight:700">58</span> <span style="color:#7dcfff;font-weight:700">|</span>         d2 : int[true]                 // E30: non-int array dimension
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">        ^^^^^^^^^^^^^^                                                </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Use an 'int' expression for every array dimension size 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Cannot specify dimensions and initialize array. Not allowed.
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\05typechecker.eta": 59:9
+<span style="color:#7dcfff;font-weight:700">59</span> <span style="color:#7dcfff;font-weight:700">|</span>         d3 : int[2] = {1, 2}           // E31: dimension + initializer
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">        ^^^^^^^^^^^                                                   </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Either omit the dimension sizes (e.g., 'd3: int[] = ...') or remove the initializer 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Initializer has wrong type for the array. Found bool[]
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\05typechecker.eta": 60:22
+<span style="color:#7dcfff;font-weight:700">60</span> <span style="color:#7dcfff;font-weight:700">|</span>         d4 : int[] = {true}            // E32: wrong array initializer type
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">                     ^^^^^^                                                </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Provide an initializer of type 'int[]' (or an empty array literal '{}') 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: One Return type does not match with the return statement. Found [Bool]. Expected [Int]
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\05typechecker.eta": 61:9
+<span style="color:#7dcfff;font-weight:700">61</span> <span style="color:#7dcfff;font-weight:700">|</span>         return true                    // E33: wrong return type
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">        ^^^^^^                                                  </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Return a value of type 'int' instead of 'bool' 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Return has wrong type!. Number of types do not match. Found [Int, Int]
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\05typechecker.eta": 65:9
+<span style="color:#7dcfff;font-weight:700">65</span> <span style="color:#7dcfff;font-weight:700">|</span>         return 1, 2                    // E34: wrong number of return values
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">        ^^^^^^                                                              </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Return 1 value(s) of type (int), or update the function signature 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: This statement always returns, so the statements after it are unreachable
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\05typechecker.eta": 69:9
+<span style="color:#7dcfff;font-weight:700">69</span> <span style="color:#7dcfff;font-weight:700">|</span>         return 1                       // E35: unreachable code after return
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">        ^^^^^^                                                              </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Remove the statements after this 'return', or move this 'return' to the end of the block 
+
+<span style="color:#f7768e;font-weight:700">Error</span>: Function block does not have void as its type!
+<span style="color:#7dcfff;font-weight:700">--&gt;</span> "tests\\05typechecker.eta": 73:5
+<span style="color:#7dcfff;font-weight:700">73</span> <span style="color:#7dcfff;font-weight:700">|</span>     nope(n : int) : int {              // E36: not all paths return
+   <span style="color:#7dcfff;font-weight:700">|</span> <span style="color:#f7768e;font-weight:700">    ^^^^                                                           </span>
+<span style="color:#7dcfff;font-weight:700">= help:</span> Ensure every path in 'nope' ends with a 'return' returning (int) (check for a missing 'else' branch) </pre>
       </div>
     </section>
 
