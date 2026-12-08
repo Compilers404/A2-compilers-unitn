@@ -1,0 +1,24 @@
+$
+record Point {
+    x, y: int
+    x: bool
+}
+
+distance(p: Point, scale: int) : int {
+    dist: int = (p.x + p.y
+    dist: int = p.z + true
+    y_bad: int = p.1
+    k: int = p.x(1)
+    if dist {
+        return dsit * scale
+        scale = 0
+    }
+    return true
+}
+
+main() : int {
+    p: Point = Point(1, 2)
+    r: int = distnce(p, 2)
+    s: int = distance(p)
+    return r + s
+}

@@ -1,0 +1,30 @@
+if true { x = 1 }
+limit: int = false
+
+helper() {
+    @
+    msg: string
+    count: Int
+}
+
+helper() {
+}
+
+process(n: int) : int {
+    nums: int[] = {1, 2, true
+    v: int = nums[true]
+    total: int = 1
+        + 2
+    helpr()
+    while n {
+        if n > 0 {
+            return total, v
+            n = n - 1
+        }
+    }
+}
+
+main() : int {
+    r: int = helper()
+    return r
+}
