@@ -1,0 +1,24 @@
+if x { a = 1; b = 2 }
+
+record Vec {
+    x, y: int
+    bad int
+    z: bool
+}
+
+compute(p: Vec) : int, bool {
+    a: int, b = 1, 2
+    a, b
+    v: int = p.x(1)
+    w: int = p.1
+    flag: bool = !;
+    x: int = 1
+        + 2
+    while x < 10
+        )
+    { a = 1; } a = 2
+    return a,;
+}
+
+unclosed_fn() : int {
+    return 1

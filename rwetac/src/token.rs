@@ -29,7 +29,7 @@ impl From<()> for LexicalError {
 impl fmt::Display for LexicalError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            LexicalError::InvalidToken(_) => write!(f, "invalid token"),
+            LexicalError::InvalidToken(_) => write!(f, "Invalid token"),
         }
     }
 }

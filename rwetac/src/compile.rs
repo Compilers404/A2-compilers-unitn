@@ -96,11 +96,8 @@ pub fn compile(
 
         for error in parser.lexical_errors {
             let crate::token::LexicalError::InvalidToken(ref span) = error;
-            let (line, col) = source_map.get_span_location(span);
             error_vec.push(Diagnostic {
                 severity: crate::error::Severity::Error,
-                primary_span: (line, col),
-                message: error.to_string(),
                 secondary_span: None,
                 suggestion: None,
                 kind: ErrorKind::Lexical(error),
@@ -108,25 +105,14 @@ pub fn compile(
         }
 
         for error in parser.errors {
-            let (line, col) = source_map.get_span_location(&error.span());
-            error_vec.push(Diagnostic {
-                severity: crate::error::Severity::Error,
-                primary_span: (line, col),
-                message: error.to_string(),
-                secondary_span: None,
-                suggestion: None,
-                kind: ErrorKind::Parse(error),
-            });
+            error_vec.push(error);
         }
-        error_vec.sort_by_key(|d| d.primary_span);
 
         program
     };
 
     if stage == Stage::Parse {
-        for error in &error_vec {
-            print!("{}", error);
-        }
+        print_errors(&source_map, &src, error_vec);
         println!("{:?}", ast);
         return Ok(());
     }
@@ -140,22 +126,8 @@ pub fn compile(
         resolver.resolve(&mut ast);
 
         for error in resolver.errors {
-            let (line, col) = source_map.get_span_location(&error.span);
-            error_vec.push(Diagnostic {
-                severity: crate::error::Severity::Error,
-                primary_span: (line, col),
-                message: error.to_string(),
-                secondary_span: None,
-                suggestion: None,
-                kind: ErrorKind::Resolve(error),
-            });
+            error_vec.push(error);
         }
-
-        /*.map_err(|e| {
-            let (line, col) = source_map.get_span_location(&e.span);
-
-            anyhow::anyhow!("Resolving failed at {}:{}. {}", line, col, e.msg)
-        })?;*/
     }
     crate::log_separator!("Typechecking");
 
@@ -178,11 +150,7 @@ pub fn compile(
     }
     drop(_tcheck_span);
 
-    // Stampa tutti gli errori (lexer, parser, resolver, typechecker) in ordine di posizione
-    error_vec.sort_by_key(|d| d.primary_span);
-    for error in &error_vec {
-        print!("{}", error);
-    }
+    print_errors(&source_map, &src, error_vec);
 
     // Controllo PRIMA del return di Validate: con errori non si ritorna Ok
     if !error_vec.is_empty() {
@@ -191,6 +159,12 @@ pub fn compile(
 
     if stage == Stage::Validate {
         return Ok(());
+    }
+
+    let error_count = error_vec.len();
+    if error_count > 0 {
+        let error_count = error_vec.len();
+        anyhow::bail!("Compilation failed with {} errors", error_count);
     }
 
     crate::log_separator!("IR Generation");
@@ -254,6 +228,17 @@ pub fn compile(
         let _ = emitter.emit(w_ast);
     }
     Ok(())
+}
+
+fn print_errors(source_map: &SourceMap, src: &Path, mut error_vec: Vec<Diagnostic>){
+    error_vec.sort_by_key(|d| {
+        let span = d.kind.span();
+        (span.start, span.end)
+    });
+
+    for error in &error_vec {
+        error.print_error_rendering(source_map, src);
+    }
 }
 
 /// Prints per-function WTAC instruction counts for `--count`.
