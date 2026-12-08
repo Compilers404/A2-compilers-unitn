@@ -47,7 +47,7 @@ impl Display for ErrorKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ErrorKind::Lexical(err) => write!(f, "{}", err),
-            ErrorKind::Parse(err) => write!(f, "{}", err.to_string().trim_end()),
+            ErrorKind::Parse(err) => write!(f, "{}", err),
             ErrorKind::Type(err) => write!(f, "{}", err),
             ErrorKind::Resolve(err) => write!(f, "{}", err),
         }
@@ -56,7 +56,7 @@ impl Display for ErrorKind {
 
 impl Diagnostic{
     pub fn print_error_rendering(&self, source: &SourceMap, path: &Path){
-        let is_terminal = io::stdout().is_terminal();
+        let is_terminal = true;//io::stdout().is_terminal();
 
         let (line, col) = source.get_span_location(self.kind.span());
 

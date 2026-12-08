@@ -652,7 +652,12 @@ impl Typechecker {
                 self.check_statement(body, ret_t);
                 StatementType::Unit
             }
-            StatementKind::Procedure { name, args, .. } => {
+            StatementKind::Procedure { name, args, resolved } => {
+                // Early return if the current Procedure triggered an error inside the resolver
+                if !resolved {
+                    return StatementType::Unit;
+                }
+                
                 match self.check_fun_args(name, args, &stmt.span) {
                     Type::Error => StatementType::Unit,
                     Type::Tuple { elems } if elems.is_empty() => StatementType::Unit,

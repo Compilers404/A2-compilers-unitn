@@ -95,6 +95,7 @@ pub fn compile(
         let program = parser.parse();
 
         for error in parser.lexical_errors {
+            let crate::token::LexicalError::InvalidToken( ref _span) = error;
             error_vec.push(Diagnostic {
                 severity: crate::error::Severity::Error,
                 secondary_span: None,
@@ -139,15 +140,15 @@ pub fn compile(
     error_vec.append(&mut typechecker.errors);
     drop(_tcheck_span);
 
+    let error_count = error_vec.len();
     print_errors(&source_map, src, &mut error_vec);
-
-    // Controllo PRIMA del return di Validate: con errori non si ritorna Ok
-    if !error_vec.is_empty() {
-        anyhow::bail!("Compilation failed with {} errors", error_vec.len());
-    }
 
     if stage == Stage::Validate {
         return Ok(());
+    }
+
+    if error_count > 0 {
+        anyhow::bail!("Compilation failed with {} errors", error_count);
     }
 
     crate::log_separator!("IR Generation");
