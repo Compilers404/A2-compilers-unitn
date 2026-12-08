@@ -18,6 +18,7 @@ use tracing::{Level, info, span};
 use crate::emitter;
 use crate::error::Diagnostic;
 use crate::error::ErrorKind;
+use crate::error::Severity;
 use crate::lexer;
 use crate::opt::optimizer;
 use crate::parser;
@@ -141,13 +142,13 @@ pub fn compile(
     drop(_tcheck_span);
 
     let error_count = error_vec.len();
-    print_errors(&source_map, src, &mut error_vec);
+    let can_continue = print_errors(&source_map, src, &mut error_vec);
 
     if stage == Stage::Validate {
         return Ok(());
     }
 
-    if error_count > 0 {
+    if !can_continue {
         anyhow::bail!("Compilation failed with {} errors", error_count);
     }
 
@@ -214,15 +215,21 @@ pub fn compile(
     Ok(())
 }
 
-fn print_errors(source_map: &SourceMap, src: &Path, error_vec: &mut [Diagnostic]) {
+fn print_errors(source_map: &SourceMap, src: &Path, error_vec: &mut [Diagnostic]) -> bool{
     error_vec.sort_by_key(|d| {
         let span = d.kind.span();
         (span.start, span.end)
     });
 
+    let mut can_continue = true;
     for error in error_vec.iter() {
+        if let Severity::Error = error.severity{
+            can_continue = false;
+        }
         error.print_error_rendering(source_map, src);
     }
+
+    can_continue
 }
 
 /// Prints per-function WTAC instruction counts for `--count`.

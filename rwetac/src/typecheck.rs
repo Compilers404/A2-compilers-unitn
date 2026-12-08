@@ -82,6 +82,7 @@ impl From<TypeError> for Diagnostic {
             kind: ErrorKind::Type(err),
         }
     }
+    
 }
 
 impl TypeError {
@@ -542,15 +543,18 @@ impl Typechecker {
         for s in preceding_stmts {
             let stmt_t = self.check_statement(s, ret_t);
             if stmt_t != StatementType::Unit {
-                self.emit(
-                    TypeError::generic(
+                self.emit(Diagnostic {
+                    severity: Severity::Warning,
+                    secondary_span: None,
+                    suggestion: Some(
+                        "Remove the statements after this 'return', or move this 'return' to the end of the block"
+                            .to_string(),
+                    ),
+                    kind: ErrorKind::Type(TypeError::generic(
                         "This statement always returns, so the statements after it are unreachable",
                         s.span.clone(),
-                    )
-                    .with_suggestion(
-                        "Remove the statements after this 'return', or move this 'return' to the end of the block",
-                    ),
-                );
+                    )),
+                });
                 has_void = true;
             }
         }
