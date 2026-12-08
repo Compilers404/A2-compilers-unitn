@@ -8,6 +8,8 @@
 // An extended version could be used to print the source at that location and add little arrows to it
 // Similar to Rust compiler
 
+use crate::error::{Diagnostic, Severity};
+
 /// Maps byte offsets in source code to `(line, column)` positions.
 ///
 /// Precomputes line start offsets at construction time and uses binary search
@@ -49,5 +51,73 @@ impl SourceMap {
     /// A convenience function to convert an entire Span.
     pub fn get_span_location(&self, span: &logos::Span) -> (usize, usize) {
         self.get_line_column(span.start)
+    }
+
+    fn get_line_source (&self, line_num:usize)-> String{
+
+        if line_num == 0 || line_num > self.line_starts.len() || self._source.is_empty() {
+            return String::new();
+        }
+
+        let start_idx = self.line_starts[line_num-1];
+        let end_idx = if line_num == self.line_starts.len(){
+            self._source.len()-1
+        }
+        else{
+            self.line_starts[line_num]-1
+        };
+
+        if self._source.is_char_boundary(start_idx) && self._source.is_char_boundary(end_idx) {
+            let line = &self._source[start_idx..end_idx];
+            line.strip_suffix('\r').unwrap_or(line).to_string()
+        } else {
+            String::new()
+        }
+    }
+
+    pub fn get_span_source(&self, span: &logos::Span, is_terminal:bool, severity: &Severity) -> String{
+        let (start_line, _)= self.get_line_column(span.start);
+        let (end_line, _)= self.get_line_column(span.end);
+
+        let mut out = String::new();
+
+        for line in start_line..=end_line{
+            let line_source = self.get_line_source(line);
+            let line_start = self.line_starts[line - 1];
+            let line_end = line_start + line_source.len();
+
+            let pipe_str = Diagnostic::blue_bold("|".to_string(), is_terminal);
+            let line_str = Diagnostic::blue_bold(format!("{}", line), is_terminal);
+
+            out.push_str(&format!("{} {} {}\n", line_str, pipe_str, line_source));
+            
+
+            let overlaps = line_start <= span.end && span.start <= line_end;
+
+            if overlaps {
+                let mut arrow_line = String::new();
+                for i in 0..line_source.len() {
+                    let byte_pos = line_start + i;
+                    let under_span = byte_pos >= span.start && byte_pos < span.end;
+
+                    if under_span {
+                        arrow_line.push('^');
+                    } else {
+                        arrow_line.push(' ');
+                    }
+                }
+
+                let colored_arrows = match severity{
+                    Severity::Error => Diagnostic::error(arrow_line, is_terminal),
+                    Severity::Warning => Diagnostic::warning(arrow_line, is_terminal)
+                };
+
+                let space_width = line.to_string().len();
+                out.push_str(&format!("{:space_width$} {} {}\n", "", pipe_str, colored_arrows));
+
+            }
+        }
+
+        out
     }
 }

@@ -150,7 +150,7 @@ pub enum StatementKind {
     },
 
     /// A procedure call (function call used as a statement, result discarded).
-    Procedure { name: String, args: Vec<Expression> },
+    Procedure { name: String, args: Vec<Expression>, resolved: bool },
 }
 
 /// A statement node with source span information.

@@ -15,6 +15,8 @@
 //! Returning a record deep-copies it into the caller's frame; see the module
 //! header in `mod.rs`.
 
+use std::unreachable;
+
 use super::builder::InstrBuilder;
 use super::*;
 impl WtacGen {
@@ -77,7 +79,7 @@ impl WtacGen {
             ast::ExpressionKind::Call { name, args } => self.gen_record_lit(name, args),
             ast::ExpressionKind::Subscript(e, e_idx) => self.gen_subscript(e, e_idx),
             ast::ExpressionKind::Dot(e, field) => self.gen_dot(e, field),
-            ast::ExpressionKind::Error => todo!(),
+            ast::ExpressionKind::Error => unreachable!(),
         }
     }
 

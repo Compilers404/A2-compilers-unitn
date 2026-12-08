@@ -492,7 +492,7 @@ impl Typechecker {
                 self.typecheck_statement(body, ret_t)?;
                 Ok(StatementType::Unit)
             }
-            StatementKind::Procedure { name, args } => {
+            StatementKind::Procedure { name, args, resolved } => {
                 match self.check_fun_args(name, args, &stmt.span)? {
                     Type::Tuple { elems } if elems.is_empty() => Ok(StatementType::Unit),
                     _ => Err(TypeError::Generic {

@@ -891,7 +891,7 @@ impl<'a> Parser<'a> {
         let span_end =
             self.expect_closing(Token::RParen, lparen_span, format!("call to '{}'", name));
         self.expect(Token::Semicolon)?;
-        let kind = StatementKind::Procedure { name, args };
+        let kind = StatementKind::Procedure { name, args, resolved: true };
         Ok(Statement {
             kind,
             span: span_name.merge(&span_end),

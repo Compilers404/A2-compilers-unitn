@@ -1,12 +1,15 @@
 // Useful for error reporting
 use crate::parser::ParserError;
 use crate::resolver::ResolveError;
+use crate::source_map::SourceMap;
 use crate::token::LexicalError;
 use crate::typecheck::TypeError;
+use std::path::Path;
 use logos::Span;
-use std::fmt;
+use std::{fmt, println};
 use std::fmt::Display;
 use std::write;
+use std::io::{self, IsTerminal};
 
 //Not sure if we need it
 pub enum ErrorKind {
@@ -51,60 +54,53 @@ impl Display for ErrorKind {
     }
 }
 
-impl Display for Diagnostic {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let span = self.kind.span();
-        writeln!(
-            f,
-            "{:?} ({}..{}): {}",
-            self.severity, span.start, span.end, self.kind
-        )?;
+impl Diagnostic{
+    pub fn print_error_rendering(&self, source: &SourceMap, path: &Path){
+        let is_terminal = io::stdout().is_terminal();
 
-        if let Some((sec_span, note)) = &self.secondary_span {
-            writeln!(
-                f,
-                "  = note ({}..{}): {}",
-                sec_span.start, sec_span.end, note
-            )?;
+        let (line, col) = source.get_span_location(self.kind.span());
+
+        let severity_str = match self.severity {
+            Severity::Error => Self::error("Error".to_string(), is_terminal),
+            Severity::Warning => Self::warning("Warning".to_string(), is_terminal),
+        };
+
+        println!( "{}: {}", severity_str, self.kind);
+        println!("{} {:?}: {}:{}", Self::blue_bold("-->".to_string(), is_terminal), path, line, col);
+        print!("{}", source.get_span_source(self.kind.span(), is_terminal, &self.severity));
+
+        if let Some((span, msg)) = &self.secondary_span{
+            let (line, col) = source.get_span_location(span);
+            println!("{} {} ({}:{})", Self::blue_bold("= note:".to_string(), is_terminal), msg, line, col);
+            print!("{}", source.get_span_source(span,is_terminal, &self.severity));
+        }
+        if let Some(sug)= &self.suggestion{
+            println!("{} {} ", Self::blue_bold("= help:".to_string(), is_terminal), sug);
         }
 
-        if let Some(suggestion) = &self.suggestion {
-            writeln!(f, "  = help: {}", suggestion)?;
-        }
+        println!()
+    }
 
-        Ok(())
+    fn paint(code: &str, text: String, is_terminal: bool) -> String {
+        if is_terminal {
+            format!("\x1b[{code}m{text}\x1b[0m")
+        } else {
+            text
+        }
+    }
+
+    pub(crate) fn error(text: String, is_terminal: bool) -> String {
+        // Bold red
+        Self::paint("1;31", text, is_terminal)
+    }
+
+    pub(crate) fn warning(text: String, is_terminal: bool) -> String {
+        // Bold yellow
+        Self::paint("1;33", text, is_terminal)
+    }
+
+    pub(crate) fn blue_bold(text: String, is_terminal: bool) -> String {
+        // Bold blue (great for `-->`, `|`, and `= note:` / `= help:`)
+        Self::paint("1;36", text, is_terminal)
     }
 }
-
-// The Display trait won't work, ove this logic to compile.rs
-/*impl Display for ErrorKind {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        match self {
-            Lexical(e) => {
-                let _ = write!(f, "Lexical Error: {}", e);
-            }
-            Parse(e) => {
-                //let (line, col) = ;
-                //anyhow::anyhow!("Parsing failed at {}:{}. {}", line, col, e)
-                let _ = write!(f, "Parse Error: {}", e);
-            }
-            Type(e) => {
-                /*let msg = match e {
-                crate::typecheck::TypeError::MismatchedTypes { msg, span, .. }
-                | crate::typecheck::TypeError::Generic { msg, span } => {
-                    let (line, col) = source_map.get_span_location(&span);
-                    format!("Type Error at {}:{}.  {}", line, col, msg)
-                    }
-                };
-                anyhow::anyhow!("Typechecking failed: {}", msg)*/
-                let _ = write!(f, "Type Error: {}", e);
-            }
-            Resolve(e) => {
-                /*let (line, col) = source_map.get_span_location(&e.span);
-                anyhow::anyhow!("Resolving failed at {}:{}. {}", line, col, e.msg)*/
-                let _ = write!(f, "Resolve Error: {}", e);
-            }
-        }
-        Ok(())
-    }
-}*/

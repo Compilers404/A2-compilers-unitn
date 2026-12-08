@@ -28,7 +28,6 @@ use crate::typecheck::Typechecker;
 use crate::wtac;
 use crate::wtac::wtac_gen::WtacGen;
 use anyhow::Context;
-use logos::Span;
 /// Compiles a single `.eta` source file.
 ///
 /// Runs each phase in order, stopping early if `stage` is not [`Stage::Codegen`].
@@ -97,7 +96,6 @@ pub fn compile(
 
         for error in parser.lexical_errors {
             let crate::token::LexicalError::InvalidToken(ref span) = error;
-            let (line, col) = source_map.get_span_location(span);
             error_vec.push(Diagnostic {
                 severity: crate::error::Severity::Error,
                 secondary_span: None,
@@ -120,7 +118,7 @@ pub fn compile(
 
     if stage == Stage::Parse {
         for error in &error_vec {
-            print!("{}", error);
+            error.print_error_rendering(&source_map, &src);
         }
         println!("{:?}", ast);
         return Ok(());
@@ -135,19 +133,12 @@ pub fn compile(
         resolver.resolve(&mut ast);
 
         for error in resolver.errors {
-            let (line, col) = source_map.get_span_location(&error.kind.span());
             error_vec.push(error);
         }
 
         for error in &error_vec {
-            print!("{}", error);
+            error.print_error_rendering(&source_map, &src);
         }
-
-        /*.map_err(|e| {
-            let (line, col) = source_map.get_span_location(&e.span);
-
-            anyhow::anyhow!("Resolving failed at {}:{}. {}", line, col, e.msg)
-        })?;*/
     }
     crate::log_separator!("Typechecking");
 
