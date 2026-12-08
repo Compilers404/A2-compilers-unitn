@@ -16,46 +16,52 @@
     * { box-sizing: border-box; }
     body {
       font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      font-size: 13px;
       color: var(--fg);
       background: var(--bg);
       max-width: 960px;
-      margin: 2rem auto;
-      padding: 0 1.25rem;
-      line-height: 1.5;
+      margin: 1.25rem auto;
+      padding: 0 1rem;
+      line-height: 1.35;
     }
     header {
       border-bottom: 1px solid var(--border);
-      padding-bottom: 1rem;
-      margin-bottom: 2rem;
+      padding-bottom: 0.5rem;
+      margin-bottom: 1rem;
     }
-    h1 { margin: 0 0 0.25rem; font-size: 1.75rem; }
-    h2 { margin: 0 0 0.4rem; font-size: 1.2rem; }
-    .subtitle, .desc { color: var(--muted); margin: 0 0 0.9rem; }
+    h1 { margin: 0 0 0.15rem; font-size: 1.3rem; }
+    h2 { margin: 0 0 0.25rem; font-size: 0.98rem; }
+    .subtitle, .desc {
+      color: var(--muted);
+      margin: 0 0 0.5rem;
+      font-size: 0.8rem;
+      line-height: 1.3;
+    }
     .case {
-      margin-bottom: 2.25rem;
-      padding-bottom: 1.75rem;
+      margin-bottom: 1.4rem;
+      padding-bottom: 1rem;
       border-bottom: 1px solid var(--border);
       break-inside: avoid;
     }
-    .block { margin-bottom: 0.75rem; }
+    .block { margin-bottom: 0.45rem; }
     .label {
-      font-size: 0.78rem;
+      font-size: 0.66rem;
       font-weight: 600;
       text-transform: uppercase;
       letter-spacing: 0.04em;
       color: var(--muted);
-      margin-bottom: 0.25rem;
+      margin-bottom: 0.15rem;
     }
     .label.before { color: #b45309; }
     .label.after { color: #15803d; }
     pre {
       margin: 0;
-      padding: 0.75rem 0.9rem;
-      border-radius: 6px;
+      padding: 0.45rem 0.6rem;
+      border-radius: 5px;
       overflow-x: auto;
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.84rem;
-      line-height: 1.45;
+      font-size: 0.7rem;
+      line-height: 1.28;
       white-space: pre-wrap;
       word-break: break-word;
     }
@@ -70,28 +76,75 @@
     .ln {
       color: #8b949e;
       user-select: none;
-      margin-right: 0.6rem;
+      margin-right: 0.5rem;
+    }
+    @page {
+      size: A4 portrait;
+      margin: 0;
+      @top-left { content: none; }
+      @top-center { content: none; }
+      @top-right { content: none; }
+      @bottom-left { content: none; }
+      @bottom-center { content: none; }
+      @bottom-right { content: none; }
     }
     @media print {
-      body { max-width: none; margin: 0; padding: 0; }
+      body {
+        max-width: none;
+        margin: 0;
+        padding: 0 9mm;
+        font-size: 8.5pt;
+        line-height: 1.25;
+      }
+      header {
+        padding-top: 7mm;
+        padding-bottom: 0.3rem;
+        margin-bottom: 0.45rem;
+      }
+      h1 { font-size: 11pt; margin: 0 0 0.1rem; }
+      h2 { font-size: 9pt; margin: 0 0 0.15rem; }
+      .subtitle, .desc {
+        font-size: 7.4pt;
+        line-height: 1.22;
+        margin: 0 0 0.3rem;
+      }
+      .case {
+        margin: 0;
+        padding: 0 0 6mm;
+        border-bottom: none;
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+      .case + .case {
+        break-before: page;
+        page-break-before: always;
+        padding-top: 7mm;
+      }
+      .block { margin-bottom: 0.28rem; }
+      .label { font-size: 6.2pt; margin-bottom: 0.1rem; }
+      pre {
+        padding: 0.25rem 0.45rem;
+        border-radius: 3px;
+        font-size: 6.2pt;
+        line-height: 1.18;
+      }
       pre.code, pre.term {
         -webkit-print-color-adjust: exact;
         print-color-adjust: exact;
       }
-      .case { break-inside: avoid; }
     }
   </style>
 </head>
 <body>
   <header>
-    <h1> Assignment 2: Better Diagnostics</h1>
+    <h1>Assignment 2: Better Diagnostics</h1>
     <p class="subtitle">Before-and-after comparison across broken Eta programs.</p>
   </header>
   <main>
     <section class="case">
       <h2>1. <code>01parse.eta</code></h2>
       <p class="desc">
-        This test focuses on non-blocking lexical errors (<code>$</code>) and delimiter/type/expression recovery: unclosed brackets, parentheses, and braces (in array types/dimensions, parameter lists, calls, subscripts, array literals, and an unclosed <code>record</code> at EOF) report the matching opening location without discarding the enclosing construct. It also tests missing parameter separators, missing types, and empty or malformed expressions (<code>x = ;</code>, <code>1 + * 2</code>).
+        Non-blocking lexical errors (<code>$</code>) and delimiter/type/expression recovery: unclosed brackets, parentheses, and braces (in array dimensions, parameter lists, and array literals) report the matching opening location without discarding the enclosing construct, alongside missing types, missing parameter separators, and malformed expressions (<code>1 + * 2</code>).
       </p>
 
       <div class="block">
@@ -113,7 +166,7 @@
     <section class="case">
       <h2>2. <code>02parse.eta</code></h2>
       <p class="desc">
-        This test focuses on control-flow recovery inside <code>if</code>/<code>else</code> chains: an invalid <code>if</code> guard (<code>&lt; x</code>) becomes an <code>ExpressionKind::Error</code> node while keeping the <code>then</code> branch intact, an invalid <code>else</code> body (<code>1 &amp; 7</code>) is skipped via statement recovery, and a stray <code>else</code> without a matching <code>if</code> is reported while preserving the following block and <code>return</code> statement in the AST.
+        Control-flow recovery inside <code>if</code>/<code>else</code> chains: an invalid <code>if</code> guard (<code>&lt; x</code>) becomes an <code>ExpressionKind::Error</code> node while keeping the <code>then</code> branch intact, an invalid <code>else</code> body (<code>1 &amp; 7</code>) is skipped via statement recovery, and a stray <code>else</code> without a matching <code>if</code> is reported while preserving the following block and <code>return</code> statement.
       </p>
 
       <div class="block">
@@ -135,7 +188,7 @@
     <section class="case">
       <h2>3. <code>03parse.eta</code></h2>
       <p class="desc">
-        This test covers declaration-level and statement-level recovery across remaining grammar constructs: invalid top-level declarations skipped with brace-depth tracking, malformed record members, ASI line-break continuation hints (<code>+ 2</code>, missing <code>=</code>), invalid postfix calls and field accesses (<code>p.x(1)</code>, <code>p.1</code>), missing unary/return operands, broken <code>while</code> bodies, missing semicolons after compound blocks, and an unclosed function body at EOF.
+        Declaration-level and statement-level recovery across remaining grammar constructs: invalid top-level declarations skipped with brace-depth tracking, malformed record members, invalid postfix calls and field accesses (<code>p.x(1)</code>, <code>p.1</code>), missing unary operands, ASI line-break continuation hints (<code>+ 2</code>), missing semicolons after compound blocks, and an unclosed function body at EOF.
       </p>
 
       <div class="block">
@@ -156,7 +209,9 @@
 
     <section class="case">
       <h2>4. <code>04resolver.eta</code></h2>
-      <p class="desc">This test focuses on non-blocking name-resolution diagnostics in the resolver: duplicate globals, built-in redeclarations, duplicate functions, duplicate records, repeated local variables, and undeclared functions, procedures, and variables. It also tests suggestions for the closest declared names on undeclared identifiers using Damerau-Levenshtein distance. Afterward, typechecking continues safely and reports subsequent type mismatches without panicking.</p>
+      <p class="desc">
+        Non-blocking name-resolution diagnostics: duplicate globals, built-in redeclaration (<code>length</code>), duplicate functions, duplicate records, duplicate local variables, and undeclared functions, procedures, and variables with closest-name suggestions via Damerau-Levenshtein distance.
+      </p>
 
       <div class="block">
         <div class="label">Source</div>
@@ -176,9 +231,9 @@
 
     <section class="case">
       <h2>5. <code>05typechecker.eta</code></h2>
-      <p class="desc">// Triggered errors: duplicate record member, nested record, global initializer mismatch, global record, 
-        global array initializer, undefined record type, scalar initializer mismatch, specified dim after unspecified, non-int array dim,
-        array dim with initializer, wrong array initializer type.</p>
+      <p class="desc">
+        Typechecker diagnostics for record, global, and local declarations: duplicate record member, nested record inside a record, global initializer type mismatch, disallowed global record, global array with initializer, undefined record type, scalar initializer mismatch, specified array dimension after an unspecified one, and non-integer array dimension.
+      </p>
 
       <div class="block">
         <div class="label">Source</div>
@@ -195,11 +250,12 @@
         <pre class="term">{{05typechecker.eta:after}}</pre>
       </div>
     </section>
-       <section class="case">
+
+    <section class="case">
       <h2>6. <code>06typechecker.eta</code></h2>
-      <p class="desc">// Triggered errors: invalid binary op types, mismatched array concatenation types, unary negation on bool,
-         mixed array literal, indexing non-array, non-int array index, unknown record field, field access on non-record, '_' as value, 
-         assignment type mismatch, assignment count mismatch, non-lvalue LHS.</p>
+      <p class="desc">
+        Typechecker diagnostics for expressions and assignments: invalid binary operator types, unary negation on <code>bool</code>, mixed-type array literal, non-integer array index, unknown record field (listing available fields), <code>_</code> used as a value, assignment type mismatch, and non-lvalue assignment target.
+      </p>
 
       <div class="block">
         <div class="label">Source</div>
@@ -217,12 +273,11 @@
       </div>
     </section>
 
-    </section>
-       <section class="case">
+    <section class="case">
       <h2>7. <code>07typechecker.eta</code></h2>
-      <p class="desc">// Triggered errors: non-bool if guard, non-bool while guard, procedure as expression, wrong arg count, wrong arg type,
-         tuple into single var, function called as procedure, calling non-function, function used as variable, wrong return type, wrong return count,
-          missing return path; warning: unreachable code after return.</p>
+      <p class="desc">
+        Typechecker diagnostics for control flow, calls, and returns: non-boolean <code>if</code> guard, procedure used as an expression, wrong argument type, unpacking a tuple return into a single variable, function called as a procedure, function used as a variable, wrong return type, and missing return path.
+      </p>
 
       <div class="block">
         <div class="label">Source</div>
@@ -240,11 +295,11 @@
       </div>
     </section>
 
-    </section>
-       <section class="case">
+    <section class="case">
       <h2>8. <code>08typechecker.eta</code></h2>
-      <p class="desc"> // Triggered warnings (no errors): unreachable code after return, inside procedure if branch, after bare return, after if/else where both return, 
-        after if/else-if/else chain where all return, after returning block, and inside while body.</p>
+      <p class="desc">
+        Non-fatal unreachable-code warnings (no errors): unreachable statements directly after <code>return</code>, after an <code>if</code>/<code>else</code> where both branches return, and inside a <code>while</code> loop body. Whereas the class compiler aborts on the first one as an error, our compiler reports all three as warnings without failing compilation.
+      </p>
 
       <div class="block">
         <div class="label">Source</div>
@@ -262,10 +317,11 @@
       </div>
     </section>
 
-    </section>
-       <section class="case">
+    <section class="case">
       <h2>9. <code>09mixed.eta</code></h2>
-      <p class="desc"> Generic testcase on all compiler error types: errors are non-blocking and they are not repeated across different test phases.</p>
+      <p class="desc">
+        Cross-phase recovery across lexer, parser, resolver, typechecker, and warnings in one program: unclosed parentheses, an invalid token (<code>$</code>), unknown record field, non-boolean <code>if</code> guard, identifier typos with suggestions, unreachable code, and wrong argument count are all reported without cascading duplicates.
+      </p>
 
       <div class="block">
         <div class="label">Source</div>
@@ -283,10 +339,11 @@
       </div>
     </section>
 
-    </section>
-       <section class="case">
+    <section class="case">
       <h2>10. <code>10mixed.eta</code></h2>
-      <p class="desc"> Another batch of mixed errors.</p>
+      <p class="desc">
+        Second cross-phase recovery case highlighting contextual hints: invalid top-level statement, global initializer mismatch, Eta-specific type hints (<code>string</code> &rarr; <code>int[]</code>, <code>Int</code> &rarr; <code>int</code>), duplicate function definition, ASI line-break continuation hint, procedure typo suggestion, missing return path, and calling a procedure as an expression.
+      </p>
 
       <div class="block">
         <div class="label">Source</div>

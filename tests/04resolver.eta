@@ -1,36 +1,20 @@
 global: int = 0;
-global: bool = true;
+global: int = 1;
 
-length(): int{
-    return 0
-}
+length(): int { return 0; }
 
-do_things(){
-    global = 0
-}
+do_things() { global = 0; }
+do_things(b: int) { global = b; }
 
-do_things(b : int){
-    global = b
-}
-
-record Point {
-    x, y : int
-}
-
-record Point {
-    x: bool
-    y : int
-}
+record Point { x, y: int; }
+record Point { x: bool; y: int; }
 
 main(): int {
-    abracadabra : int = 0
+    abracadabra: int = 0
     abracadabra: int = 1
-    abracadabra: int = 8 
 
     pix: int = lenght()
     do_thing()
-
-    b : int = 2 + abracadraba
 
     return pxi
 }

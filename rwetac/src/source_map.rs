@@ -53,21 +53,22 @@ impl SourceMap {
         self.get_line_column(span.start)
     }
 
-    fn get_line_source (&self, line_num:usize)-> String{
-
+    fn get_line_source(&self, line_num: usize) -> String {
         if line_num == 0 || line_num > self.line_starts.len() || self._source.is_empty() {
             return String::new();
         }
 
-        let start_idx = self.line_starts[line_num-1];
-        let end_idx = if line_num == self.line_starts.len(){
+        let start_idx = self.line_starts[line_num - 1];
+        let end_idx = if line_num == self.line_starts.len() {
             self._source.len()
-        }
-        else{
-            self.line_starts[line_num]-1
+        } else {
+            self.line_starts[line_num] - 1
         };
 
-        if start_idx <= end_idx && self._source.is_char_boundary(start_idx) && self._source.is_char_boundary(end_idx) {
+        if start_idx <= end_idx
+            && self._source.is_char_boundary(start_idx)
+            && self._source.is_char_boundary(end_idx)
+        {
             let line = &self._source[start_idx..end_idx];
             line.strip_suffix('\r').unwrap_or(line).to_string()
         } else {
@@ -75,13 +76,18 @@ impl SourceMap {
         }
     }
 
-    pub fn get_span_source(&self, span: &logos::Span, is_terminal:bool, severity: &Severity) -> String{
-        let (start_line, _)= self.get_line_column(span.start);
-        let (end_line, _)= self.get_line_column(span.end);
+    pub fn get_span_source(
+        &self,
+        span: &logos::Span,
+        is_terminal: bool,
+        severity: &Severity,
+    ) -> String {
+        let (start_line, _) = self.get_line_column(span.start);
+        let (end_line, _) = self.get_line_column(span.end);
 
         let mut out = String::new();
 
-        for line in start_line..=end_line{
+        for line in start_line..=end_line {
             let line_source = self.get_line_source(line);
             let line_start = self.line_starts[line - 1];
             let line_end = line_start + line_source.len();
@@ -90,7 +96,6 @@ impl SourceMap {
             let line_str = Diagnostic::blue_bold(format!("{}", line), is_terminal);
 
             out.push_str(&format!("{} {} {}\n", line_str, pipe_str, line_source));
-            
 
             let overlaps = line_start <= span.end && span.start <= line_end;
 
@@ -107,14 +112,16 @@ impl SourceMap {
                     }
                 }
 
-                let colored_arrows = match severity{
+                let colored_arrows = match severity {
                     Severity::Error => Diagnostic::error(arrow_line, is_terminal),
-                    Severity::Warning => Diagnostic::warning(arrow_line, is_terminal)
+                    Severity::Warning => Diagnostic::warning(arrow_line, is_terminal),
                 };
 
                 let space_width = line.to_string().len();
-                out.push_str(&format!("{:space_width$} {} {}\n", "", pipe_str, colored_arrows));
-
+                out.push_str(&format!(
+                    "{:space_width$} {} {}\n",
+                    "", pipe_str, colored_arrows
+                ));
             }
         }
 

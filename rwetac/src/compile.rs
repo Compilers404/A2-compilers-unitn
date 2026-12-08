@@ -96,7 +96,7 @@ pub fn compile(
         let program = parser.parse();
 
         for error in parser.lexical_errors {
-            let crate::token::LexicalError::InvalidToken( ref _span) = error;
+            let crate::token::LexicalError::InvalidToken(ref _span) = error;
             error_vec.push(Diagnostic {
                 severity: crate::error::Severity::Error,
                 secondary_span: None,
@@ -136,7 +136,6 @@ pub fn compile(
     let _tcheck_span = span!(Level::INFO, "Typecheck").entered();
 
     let mut typechecker = Typechecker::new();
-    // Il Result serve solo ai test: qui leggiamo direttamente tutti gli errori
     let _ = typechecker.typecheck(&ast);
     error_vec.append(&mut typechecker.errors);
     drop(_tcheck_span);
@@ -215,7 +214,7 @@ pub fn compile(
     Ok(())
 }
 
-fn print_errors(source_map: &SourceMap, src: &Path, error_vec: &mut [Diagnostic]) -> bool{
+fn print_errors(source_map: &SourceMap, src: &Path, error_vec: &mut [Diagnostic]) -> bool {
     error_vec.sort_by_key(|d| {
         let span = d.kind.span();
         (span.start, span.end)
@@ -223,7 +222,7 @@ fn print_errors(source_map: &SourceMap, src: &Path, error_vec: &mut [Diagnostic]
 
     let mut can_continue = true;
     for error in error_vec.iter() {
-        if let Severity::Error = error.severity{
+        if let Severity::Error = error.severity {
             can_continue = false;
         }
         error.print_error_rendering(source_map, src);

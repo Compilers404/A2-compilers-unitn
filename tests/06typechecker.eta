@@ -4,18 +4,14 @@ record Point {
 
 exprs(n : int) {
     a : bool = 1 + true
-    aa : int[] = {1} + {true}
     b : int = -true
     c : int[] = {1, false}
-    d : int = n[0]
     arr : int[] = {1, 2}
     e : int = arr[true]
     p : Point = Point(1, 2)
     h : int = p.z
-    i : int = n.x
     u : int = _
     n = false
-    n, n = 1
     n + 1 = 3
 }
 

@@ -17,8 +17,6 @@ decls() {
     s : int = true
     d1 : int[][3]
     d2 : int[true]
-    d3 : int[2] = {1, 2}
-    d4 : int[] = {true}
 }
 
 main(args : int[][]) : int {

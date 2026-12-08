@@ -9,7 +9,10 @@ use std::process::Command;
 // Run with cargo run --example compare -- --before ../compiler-construction-unitn
 
 #[derive(Parser, Debug)]
-#[command(name = "compare", about = "Generate an editable HTML before/after diagnostics report")]
+#[command(
+    name = "compare",
+    about = "Generate an editable HTML before/after diagnostics report"
+)]
 struct Cli {
     /// Path to baseline compiler binary or Cargo project directory
     #[arg(long)]
@@ -84,14 +87,16 @@ fn main() -> Result<()> {
         let before_html = match &before_bin {
             Some(bin) => {
                 let raw = run_compiler(bin, &path, stage_arg.as_deref(), false)?;
-                ansi_to_html(&raw)
+                let clean = sanitize_output_paths(&raw, &path, file);
+                ansi_to_html(&clean)
             }
             None => escape_html("(pass --before <path> to capture baseline compiler output)"),
         };
         rendered.insert((file.clone(), "before".into()), before_html);
 
         let after_raw = run_compiler(&after_bin, &path, stage_arg.as_deref(), !args.no_color)?;
-        rendered.insert((file.clone(), "after".into()), ansi_to_html(&after_raw));
+        let after_clean = sanitize_output_paths(&after_raw, &path, file);
+        rendered.insert((file.clone(), "after".into()), ansi_to_html(&after_clean));
     }
 
     let mut out = template;
@@ -168,7 +173,9 @@ fn run_compiler(
     if force_color {
         cmd.env("CLICOLOR_FORCE", "1").env("FORCE_COLOR", "1");
     } else {
-        cmd.env("NO_COLOR", "1").env_remove("CLICOLOR_FORCE").env_remove("FORCE_COLOR");
+        cmd.env("NO_COLOR", "1")
+            .env_remove("CLICOLOR_FORCE")
+            .env_remove("FORCE_COLOR");
     }
 
     let output = cmd
@@ -200,6 +207,46 @@ fn run_compiler(
 
 fn normalize_newlines(s: &str) -> String {
     s.replace("\r\n", "\n").replace('\r', "\n")
+}
+
+/// Strip any local filesystem path prefix from compiler output so the HTML
+/// never exposes machine-specific directories (only the test file name).
+fn sanitize_output_paths(output: &str, path: &Path, file: &str) -> String {
+    let mut cleaned = output.to_string();
+    let display_name = Path::new(file)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(file);
+
+    let mut candidates = Vec::new();
+    if let Ok(canon) = fs::canonicalize(path) {
+        let s = canon.display().to_string();
+        if let Some(stripped) = s.strip_prefix(r"\\?\") {
+            candidates.push(stripped.to_string());
+        }
+        candidates.push(s);
+    }
+    candidates.push(path.display().to_string());
+
+    // Replace longer forms (escaped backslashes, raw backslashes, forward slashes) first.
+    let mut patterns = Vec::new();
+    for cand in candidates {
+        let escaped = cand.replace('\\', r"\\");
+        let fwd = cand.replace('\\', "/");
+        patterns.push(escaped);
+        patterns.push(cand);
+        patterns.push(fwd);
+    }
+    patterns.sort_by(|a, b| b.len().cmp(&a.len()));
+    patterns.dedup();
+
+    for pat in patterns {
+        if !pat.is_empty() && pat != display_name {
+            cleaned = cleaned.replace(&pat, display_name);
+        }
+    }
+
+    cleaned
 }
 
 fn extract_placeholders(template: &str) -> Vec<(String, String)> {
@@ -385,11 +432,24 @@ fn apply_sgr(style: &mut AnsiStyle, params: &str) {
                 let is_fg = codes[idx] == 38;
                 if idx + 2 < codes.len() && codes[idx + 1] == 5 {
                     let c = xterm_256_color(codes[idx + 2] as u8);
-                    if is_fg { style.fg = Some(c); } else { style.bg = Some(c); }
+                    if is_fg {
+                        style.fg = Some(c);
+                    } else {
+                        style.bg = Some(c);
+                    }
                     idx += 2;
                 } else if idx + 4 < codes.len() && codes[idx + 1] == 2 {
-                    let c = format!("rgb({},{},{})", codes[idx + 2], codes[idx + 3], codes[idx + 4]);
-                    if is_fg { style.fg = Some(c); } else { style.bg = Some(c); }
+                    let c = format!(
+                        "rgb({},{},{})",
+                        codes[idx + 2],
+                        codes[idx + 3],
+                        codes[idx + 4]
+                    );
+                    if is_fg {
+                        style.fg = Some(c);
+                    } else {
+                        style.bg = Some(c);
+                    }
                     idx += 4;
                 }
             }
@@ -427,7 +487,12 @@ fn xterm_256_color(n: u8) -> String {
         16..=231 => {
             let v = n - 16;
             let comp = |c: u8| if c == 0 { 0 } else { 55 + c * 40 };
-            format!("rgb({},{},{})", comp(v / 36), comp((v % 36) / 6), comp(v % 6))
+            format!(
+                "rgb({},{},{})",
+                comp(v / 36),
+                comp((v % 36) / 6),
+                comp(v % 6)
+            )
         }
         _ => {
             let g = 8 + (n - 232) * 10;
@@ -498,46 +563,52 @@ fn write_template(template_path: &Path, tests_dir: &Path) -> Result<()> {
     * {{ box-sizing: border-box; }}
     body {{
       font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      font-size: 13px;
       color: var(--fg);
       background: var(--bg);
       max-width: 960px;
-      margin: 2rem auto;
-      padding: 0 1.25rem;
-      line-height: 1.5;
+      margin: 1.25rem auto;
+      padding: 0 1rem;
+      line-height: 1.35;
     }}
     header {{
       border-bottom: 1px solid var(--border);
-      padding-bottom: 1rem;
-      margin-bottom: 2rem;
+      padding-bottom: 0.5rem;
+      margin-bottom: 1rem;
     }}
-    h1 {{ margin: 0 0 0.25rem; font-size: 1.75rem; }}
-    h2 {{ margin: 0 0 0.4rem; font-size: 1.2rem; }}
-    .subtitle, .desc {{ color: var(--muted); margin: 0 0 0.9rem; }}
+    h1 {{ margin: 0 0 0.15rem; font-size: 1.3rem; }}
+    h2 {{ margin: 0 0 0.25rem; font-size: 0.98rem; }}
+    .subtitle, .desc {{
+      color: var(--muted);
+      margin: 0 0 0.5rem;
+      font-size: 0.8rem;
+      line-height: 1.3;
+    }}
     .case {{
-      margin-bottom: 2.25rem;
-      padding-bottom: 1.75rem;
+      margin-bottom: 1.4rem;
+      padding-bottom: 1rem;
       border-bottom: 1px solid var(--border);
       break-inside: avoid;
     }}
-    .block {{ margin-bottom: 0.75rem; }}
+    .block {{ margin-bottom: 0.45rem; }}
     .label {{
-      font-size: 0.78rem;
+      font-size: 0.66rem;
       font-weight: 600;
       text-transform: uppercase;
       letter-spacing: 0.04em;
       color: var(--muted);
-      margin-bottom: 0.25rem;
+      margin-bottom: 0.15rem;
     }}
     .label.before {{ color: #b45309; }}
     .label.after {{ color: #15803d; }}
     pre {{
       margin: 0;
-      padding: 0.75rem 0.9rem;
-      border-radius: 6px;
+      padding: 0.45rem 0.6rem;
+      border-radius: 5px;
       overflow-x: auto;
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.84rem;
-      line-height: 1.45;
+      font-size: 0.7rem;
+      line-height: 1.28;
       white-space: pre-wrap;
       word-break: break-word;
     }}
@@ -552,15 +623,62 @@ fn write_template(template_path: &Path, tests_dir: &Path) -> Result<()> {
     .ln {{
       color: #8b949e;
       user-select: none;
-      margin-right: 0.6rem;
+      margin-right: 0.5rem;
+    }}
+    @page {{
+      size: A4 portrait;
+      margin: 0;
+      @top-left {{ content: none; }}
+      @top-center {{ content: none; }}
+      @top-right {{ content: none; }}
+      @bottom-left {{ content: none; }}
+      @bottom-center {{ content: none; }}
+      @bottom-right {{ content: none; }}
     }}
     @media print {{
-      body {{ max-width: none; margin: 0; padding: 0; }}
+      body {{
+        max-width: none;
+        margin: 0;
+        padding: 0 9mm;
+        font-size: 8.5pt;
+        line-height: 1.25;
+      }}
+      header {{
+        padding-top: 7mm;
+        padding-bottom: 0.3rem;
+        margin-bottom: 0.45rem;
+      }}
+      h1 {{ font-size: 11pt; margin: 0 0 0.1rem; }}
+      h2 {{ font-size: 9pt; margin: 0 0 0.15rem; }}
+      .subtitle, .desc {{
+        font-size: 7.4pt;
+        line-height: 1.22;
+        margin: 0 0 0.3rem;
+      }}
+      .case {{
+        margin: 0;
+        padding: 0 0 6mm;
+        border-bottom: none;
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }}
+      .case + .case {{
+        break-before: page;
+        page-break-before: always;
+        padding-top: 7mm;
+      }}
+      .block {{ margin-bottom: 0.28rem; }}
+      .label {{ font-size: 6.2pt; margin-bottom: 0.1rem; }}
+      pre {{
+        padding: 0.25rem 0.45rem;
+        border-radius: 3px;
+        font-size: 6.2pt;
+        line-height: 1.18;
+      }}
       pre.code, pre.term {{
         -webkit-print-color-adjust: exact;
         print-color-adjust: exact;
       }}
-      .case {{ break-inside: avoid; }}
     }}
   </style>
 </head>

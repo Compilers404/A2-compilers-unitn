@@ -1,19 +1,16 @@
-$
 record Point {
     x, y: int
-    x: bool
 }
 
 distance(p: Point, scale: int) : int {
     dist: int = (p.x + p.y
-    dist: int = p.z + true
-    y_bad: int = p.1
-    k: int = p.x(1)
+    $
+    bad: int = p.z
     if dist {
         return dsit * scale
         scale = 0
     }
-    return true
+    return dist
 }
 
 main() : int {

@@ -67,10 +67,7 @@ pub enum TypeError {
         span: logos::Span,
     },
     /// A general type error without a single expected type.
-    Generic {
-        msg: String,
-        span: logos::Span,
-    },
+    Generic { msg: String, span: logos::Span },
 }
 
 impl From<TypeError> for Diagnostic {
@@ -82,7 +79,6 @@ impl From<TypeError> for Diagnostic {
             kind: ErrorKind::Type(err),
         }
     }
-    
 }
 
 impl TypeError {
@@ -217,8 +213,8 @@ impl Typechecker {
         })
     }
 
-    /// Segnala i tipi record mai dichiarati (es. `x: Foo` senza `record Foo`).
-    /// Né il parser né il resolver controllano i nomi dei tipi.
+    /// Reports undeclared record types (e.g. `x: Foo` without `record Foo`)
+    /// with Eta-specific or closest-match suggestions.
     fn check_type_exists(&mut self, t: &Type, span: &logos::Span) {
         match t {
             Type::Array { elem_type } => self.check_type_exists(elem_type, span),
@@ -262,7 +258,8 @@ impl Typechecker {
     }
     /// Entry point: typechecks an entire program.
     ///
-    /// First registers all top-level names, then checks each declaration body.
+    /// Registers all top-level names, then checks every declaration body while
+    /// accumulating all diagnostics in `self.errors` instead of stopping at the first error.
     pub fn typecheck(&mut self, prog: &Program) -> TypeResult {
         for decl in &prog.decls {
             self.add_top_level(decl);
@@ -278,11 +275,9 @@ impl Typechecker {
             Ok(())
         }
     }
-    //rimossi i ? nei 2 cicli add_top_level e typecheck_declarations per permettere di raccogliere tutti gli errori in self.errors
 
     /// Registers a top-level declaration (function signature or record type)
     /// without checking its body.
-
     fn add_top_level(&mut self, decl: &Declaration) {
         match decl {
             Declaration::FunDecl(Function {
@@ -295,9 +290,9 @@ impl Typechecker {
             _ => (),
         }
     }
-    //cambiato il return type da TypeResult a () per permettere di raccogliere tutti gli errori in self.errors
 
-    /// Typechecks a single top-level declaration.
+    /// Typechecks a single top-level declaration, emitting diagnostics into `self.errors`
+    /// while always registering globals in `symtab` to avoid cascading failures.
     fn typecheck_declarations(&mut self, decl: &Declaration) {
         match decl {
             Declaration::Global(VarDeclaration {
@@ -366,18 +361,16 @@ impl Typechecker {
             Declaration::RecordDecl(rec) => self.check_record_cycles(rec),
         }
     }
-    //cambiato il tipeo di ritorno in () e sostituire i return err() con self.emit() per registeare sempre i globali in symtab ed evitare panic! o falsi errori quando vengono usati in funzioni o record successivi
 
     // Nothing to check while a record cannot contain a record: the field
     /// typecheck rejects that outright, so no cycle can be built. Adding nested
     /// records means implementing this — walk members recursively, keeping the
     /// records already seen, and report a cycle on revisiting one.
     fn check_record_cycles(&self, _cur_rec: &Record) {}
-    //rimosso il return type TypeResult per permettere di raccogliere tutti gli errori in self.errors
 
-    /// Typechecks a record declaration: verifies that no two fields share a name
-    /// and computes byte offsets for each field. Registers the record in the
-    /// symbol table.
+    /// Typechecks a record declaration: verifies that no two fields share a name,
+    /// computes byte offsets, and still registers the record in `symtab` even when
+    /// individual fields fail so later declarations can reference it.
     fn typecheck_record(&mut self, rec: &Record) {
         let mut seen: HashMap<String, logos::Span> = HashMap::new();
         let mut members = Vec::new();
@@ -456,11 +449,10 @@ impl Typechecker {
         self.decl_spans.insert(rec.tag.clone(), rec.span.clone());
         self.symtab.add_record(rec.tag.clone(), rec_entry);
     }
-    // cambiati i return type in () e sostituito i return err() con self.emit() per permettere di raccogliere tutti gli errori in self.errors
-    // un campo duplicato o di tipo vietato non deve impedire la registrazione del record nella symbol table, altrimenti non si potrebbero usare i record successivi
 
-    /// Typechecks a function: adds parameters to the symbol table, checks the body,
-    /// and verifies that the body has [`StatementType::Void`] (i.e. all paths return).
+    /// Typechecks a function: registers its signature and parameters, checks the body
+    /// (accumulating diagnostics in `self.errors`), and verifies that non-void functions
+    /// return on all paths.
     #[instrument(name="Function", skip(self, fun), fields(n = %fun.name))]
     fn typecheck_fun(&mut self, fun: &Function) {
         let (params_t, ret_t) = match &fun.f_type {
@@ -471,7 +463,6 @@ impl Typechecker {
             _ => panic!("Internal Error: Function has non-function type"),
         };
 
-        // I duplicati li segnala già il resolver: qui registriamo e basta
         self.symtab
             .add_fun(fun.name.clone(), fun.f_type.clone(), true);
         // Add parameters to Symbol Table and then check the body
@@ -504,9 +495,6 @@ impl Typechecker {
             );
         }
     }
-    // cambia il return type in () e sostituito i return err() con self.emit() per permettere di raccogliere tutti gli errori in self.errors7
-    // anche se la frima ha un problema o il corpo della funzione contiene codice pulito che b
-    // va comunqeue controllato; mantenere il borrow su symtab per permettere di registrare la funzione nella symbol table anche se ha problemi
 
     // In some cases we need to have the types without tuples. For example
     // x, y = add2()
@@ -533,11 +521,9 @@ impl Typechecker {
         unfolded_tys
     }
 
-    /// Compares two types for equality, treating [`Type::Unknown`] as matching
-    /// any type.
-    ///
-    /// This is needed for empty array literals (`{}`) whose element type
-    /// is unknown until the context provides it.
+    /// Compares two types for equality, treating [`Type::Unknown`] and [`Type::Error`]
+    /// as matching any type to support empty array literals (`{}`) and suppress
+    /// cascading diagnostics.
     fn eq_mod_unknown(t1: &Type, t2: &Type) -> bool {
         match (t1, t2) {
             (Type::Error, _) | (_, Type::Error) => true,
@@ -550,14 +536,9 @@ impl Typechecker {
             (t1_, t2_) => *t1_ == *t2_,
         }
     }
-    // aggiunta in testa al match il case Type::Error per evitare di propagare l'errore e generare errori a cascata
-    // così che in tutti i punti che usano eq_mod_unknown si possa fare un early return se uno dei due tipi è Type::Error
-    /// Unifies two types, preferring the more specific one.
-    ///
-    /// When one side is [`Type::Unknown`] (e.g. from an empty array literal `{}`),
-    /// the other side's type is returned. For arrays, unification recurses into
-    /// the element type. Used after [`eq_mod_unknown`](Self::eq_mod_unknown)
-    /// confirms the types are compatible.
+
+    /// Unifies two types, preferring the more specific one and short-circuiting to
+    /// [`Type::Error`] when either side is already an error type.
     fn unify(t1: &Type, t2: &Type) -> Type {
         match (t1, t2) {
             (Type::Error, _) | (_, Type::Error) => Type::Error,
@@ -573,9 +554,9 @@ impl Typechecker {
             ),
         }
     }
-    // aggiunta in testa al match il case Type::Error per evitare di propagare l'errore e generare errori a cascata
-    // così che in tutti i punti che usano unify si possa fare un early return se uno dei due tipi è Type::Error
 
+    /// Typechecks every statement in a block, emitting a non-fatal unreachable-code
+    /// warning when a preceding statement already returns (`Void`).
     fn typecheck_block(&mut self, block: &Block, ret_t: &Type) -> StatementType {
         if block.stmts.is_empty() {
             return StatementType::Unit;
@@ -609,8 +590,6 @@ impl Typechecker {
             last_t
         }
     }
-    // cambiato il return type in StatementType e sostituito i return err() con self.emit() per permettere di raccogliere tutti gli errori in self.errors7
-    // consente di trovare errrori anche se la frima ha un problema o il corpo della funzione contiene codice pulito che b
 
     /// Typechecks a statement, returning its [`StatementType`].
     ///
@@ -631,6 +610,8 @@ impl Typechecker {
         }
     }
 
+    /// Checks a statement and accumulates diagnostics in `self.errors`, skipping
+    /// cascading checks on `Type::Error` expressions and unresolved procedure calls.
     fn check_statement(&mut self, stmt: &Statement, ret_t: &Type) -> StatementType {
         match &stmt.kind {
             StatementKind::Return(es) => self.typecheck_return(es, &stmt.span, ret_t),
@@ -704,12 +685,16 @@ impl Typechecker {
                 self.check_statement(body, ret_t);
                 StatementType::Unit
             }
-            StatementKind::Procedure { name, args, resolved } => {
+            StatementKind::Procedure {
+                name,
+                args,
+                resolved,
+            } => {
                 // Early return if the current Procedure triggered an error inside the resolver
                 if !resolved {
                     return StatementType::Unit;
                 }
-                
+
                 match self.check_fun_args(name, args, &stmt.span) {
                     Type::Error => StatementType::Unit,
                     Type::Tuple { elems } if elems.is_empty() => StatementType::Unit,
@@ -740,15 +725,9 @@ impl Typechecker {
             }
         }
     }
-    // spsotata la logica per la gestione degli errori in typecheck_statement() per permettere di raccogliere tutti gli errori in self.errors
-    // mantenere il borrow su symtab per permettere di registrare la funzione nella symbol table anche se ha problemi
 
-    //
-    /// Typechecks a `return` statement.
-    ///
-    /// Evaluates each return expression, flattens tuple types (from multi-return
-    /// function calls), and verifies that the resulting types match the enclosing
-    /// function's declared return type `ret_t` in both number and kind.
+    /// Typechecks a `return` statement, emitting diagnostics (with the enclosing
+    /// function span) on arity or type mismatches while ignoring `Type::Error` operands.
     fn typecheck_return(
         &mut self,
         es: &[Expression],
@@ -833,12 +812,9 @@ impl Typechecker {
             _ => panic!("Internal Error: Provided Return Type was not a Tuple!"),
         }
     }
-    // cambiateo il returb in StatementType e sostituito i return err() con self.emit() per permettere di raccogliere tutti gli errori in self.errors7
-    // evita errori a cascata se uno dei tipi è Type::Error e permette di raccogliere tutti gli errori in self.errors
-    /// Typechecks a scalar variable declaration (no array dimensions).
-    ///
-    /// Checks the initializer (if present) against the declared type.
-    /// Single-element tuples returned by function calls are unwrapped before comparison.
+
+    /// Typechecks a scalar variable declaration, emitting diagnostics without aborting
+    /// and skipping initializer checks when the expression already has `Type::Error`.
     fn typecheck_scalar_decl(&mut self, vd: &VarDeclaration) -> StatementType {
         match &vd.init {
             Some(e) => {
@@ -917,8 +893,6 @@ impl Typechecker {
             None => StatementType::Unit,
         }
     }
-    // cambiato il retrun type in StatementType e sostituito i return err() con self.emit() per permettere di raccogliere tutti gli errori in self.errors7
-    // se l'espressione ha tipo Type::Error non si fa il check del tipo e si ritorna StatementType::Unit per evitare errori a cascata
 
     /// Typechecks an assignment statement.
     ///
@@ -1020,7 +994,7 @@ impl Typechecker {
         }
         StatementType::Unit
     }
-    // inculdere ExpressionKind::Call in is_lval() per permettere di fare l'assegnamento a funzioni che ritornano tuple
+
     /// Validates that array dimensions are well-formed.
     ///
     /// A specified dimension (e.g. `[3]`) cannot follow an unspecified one (`[]`).
@@ -1040,8 +1014,8 @@ impl Typechecker {
         true
     }
 
-    /// Typechecks an array declaration, verifying that dimension expressions
-    /// are integers and that the initializer (if present) matches the declared type.
+    /// Typechecks an array declaration, collecting all independent dimension and
+    /// initializer diagnostics without stopping at the first error.
     fn typecheck_arr_decl(&mut self, vd: &VarDeclaration) {
         // Check out dimensions Convert dims with value to true empty ones to false
         // [1][][2] -> true, false, true
@@ -1123,8 +1097,7 @@ impl Typechecker {
             None => (),
         }
     }
-    // cambiato il return type in () e sostituito i return err() con self.emit() per permettere di raccogliere tutti gli errori in self.errors7
-    // raccoglie tutti gli errori indipendenti sulla dichiarazione array senza fermerasi al primo panic!
+
     /// Typechecks the left-hand side of an assignment.
     ///
     /// For [`LVal::V`], adds the variable to the symbol table.
@@ -1156,8 +1129,6 @@ impl Typechecker {
             }
         }
     }
-    // estrarre fn check_ival e mettere una funzione pubblica typecheck_ival() che gestisce gli errori in modo da raccoglierli tutti in self.errors
-    // mantiene la borrow su symtab per permettere di registrare la variabile anche se ha problemi
 
     /// Typechecks an expression, returning its [`Type`].
     ///
@@ -1177,7 +1148,6 @@ impl Typechecker {
     /// `Type::Error` when the expression is ill-typed (or already broken).
     fn check_expression(&mut self, expr: &Expression) -> Type {
         match &expr.kind {
-            // Nodo rotto dal parser: errore già segnalato, non emettere nulla
             ExpressionKind::Error => Type::Error,
             ExpressionKind::Var(name) => self.check_var(name, &expr.span),
             ExpressionKind::Int(_) => Type::Int,
@@ -1311,7 +1281,6 @@ impl Typechecker {
                     );
                     return Type::Error;
                 };
-                // get_opt invece di get_attr: il record potrebbe non esistere
                 let lookup = match self.symtab.get_opt(name) {
                     Some(Entry {
                         attr: Attr::Record(rec),
@@ -1355,15 +1324,14 @@ impl Typechecker {
                         );
                         Type::Error
                     }
-                    // Record inesistente: già segnalato da check_type_exists
-                    // sulla dichiarazione della variabile, qui silenzio
                     Ok(None) => Type::Error,
                 }
             }
         }
     }
 
-    /// Type of a variable used as a value.
+    /// Checks a variable used as a value, returning `Type::Error` silently for
+    /// unresolved names already reported by the resolver.
     fn check_var(&mut self, name: &str, span: &logos::Span) -> Type {
         if name == "_" {
             self.emit(
@@ -1376,7 +1344,6 @@ impl Typechecker {
             return Type::Error;
         }
         let lookup = match self.symtab.get_opt(name) {
-            // Il resolver ha già segnalato "Undefined Variable": silenzio
             None => return Type::Error,
             Some(Entry {
                 t,
@@ -1424,10 +1391,8 @@ impl Typechecker {
     fn typecheck_fun_call(&mut self, name: &str, args: &[Expression], span: &logos::Span) -> Type {
         match self.check_fun_args(name, args, span) {
             Type::Tuple { elems } if elems.is_empty() => {
-                let secondary = self.decl_secondary(
-                    name,
-                    format!("'{}' defined here with no return type", name),
-                );
+                let secondary = self
+                    .decl_secondary(name, format!("'{}' defined here with no return type", name));
                 self.emit_with_secondary(
                     TypeError::generic(
                         format!(
@@ -1448,14 +1413,13 @@ impl Typechecker {
         }
     }
 
-    /// Shared helper for function and procedure calls. Verifies that argument
-    /// types match the parameter types in the function signature.
+    /// Shared helper for function and procedure calls. Silently returns `Type::Error`
+    /// for unresolved names, verifies argument count and types with secondary spans,
+    /// and still returns the declared return type on argument mismatches to avoid cascades.
     fn check_fun_args(&mut self, name: &str, args: &[Expression], span: &logos::Span) -> Type {
         let args_t: Vec<Type> = args.iter().map(|arg| self.check_expression(arg)).collect();
 
-        // Copiamo la firma per rilasciare il borrow su symtab prima di emit()
         let sig: Result<(Vec<Type>, Vec<Type>), Type> = match self.symtab.get_opt(name) {
-            // Il resolver ha già segnalato "Function ... was not declared": silenzio
             None => return Type::Error,
             Some(Entry {
                 t:
@@ -1477,7 +1441,6 @@ impl Typechecker {
                     .collect(),
                 vec![t.clone()],
             )),
-            // Esiste ma è una variabile (es. x(3) con x: int)
             Some(Entry { t, .. }) => Err(t.clone()),
         };
         let (param_t, ret_t) = match sig {
@@ -1566,8 +1529,6 @@ impl Typechecker {
                 secondary,
             );
         }
-        // Anche con argomenti sbagliati il tipo di ritorno è noto:
-        // restituirlo evita errori a cascata nel chiamante
         match ret_t.len() {
             0 => Type::Tuple { elems: vec![] }, // Used for procedures!
             1 => ret_t[0].clone(),
@@ -1676,12 +1637,12 @@ fn is_error(t: &Type) -> bool {
     }
 }
 
-/// Rimuove il suffisso `.N` aggiunto dal resolver (es. `n.2` -> `n`).
+/// Strips the resolver's `.N` suffix for user-facing diagnostics (e.g. `n.2` -> `n`).
 fn display_name(name: &str) -> &str {
     name.split('.').next().unwrap_or(name)
 }
 
-/// Formatta una lista di tipi in modo leggibile (`int, bool`).
+/// Formats a slice of types as a comma-separated list (`int, bool`).
 fn format_type_list(tys: &[Type]) -> String {
     tys.iter()
         .map(|t| t.to_string())
@@ -1689,7 +1650,7 @@ fn format_type_list(tys: &[Type]) -> String {
         .join(", ")
 }
 
-/// Rappresentazione sorgente di un operatore binario (`BinOp` non implementa `Display`).
+/// Returns the source symbol for a binary operator.
 fn binop_str(op: &BinOp) -> &'static str {
     match op {
         BinOp::Add => "+",
@@ -1708,7 +1669,7 @@ fn binop_str(op: &BinOp) -> &'static str {
     }
 }
 
-/// Distanza di Levenshtein per suggerimenti "Did you mean ...?".
+/// Computes Levenshtein edit distance for "Did you mean ...?" suggestions.
 fn levenshtein(a: &str, b: &str) -> usize {
     let b_chars: Vec<char> = b.chars().collect();
     let mut prev: Vec<usize> = (0..=b_chars.len()).collect();
@@ -1724,7 +1685,7 @@ fn levenshtein(a: &str, b: &str) -> usize {
     prev[b_chars.len()]
 }
 
-/// Trova il candidato più simile entro distanza <= 2 (<= 1 per nomi brevi).
+/// Returns the closest candidate within edit distance <= 2 (<= 1 for short names).
 fn closest_match<'a>(
     needle: &str,
     candidates: impl IntoIterator<Item = &'a str>,

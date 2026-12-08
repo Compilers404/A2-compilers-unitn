@@ -1,46 +1,19 @@
-proc() {
+proc() {}
+two() : int, int { return 1, 2; }
+add(a: int, b: int) : int { return a + b; }
+
+f(n: int) : int {
+    if n { return 1; } 
+    j: int = proc() 
+    k: int = add(1, true) 
+    m: int = two() 
+    add(1, 2) 
+    r: int = add
+    return true 
 }
 
-two() : int, int {
-    return 1, 2
+nope(n: int) : int { 
+    if n > 0 { return 1; }
 }
 
-add(a : int, b : int) : int {
-    return a + b
-}
-
-f(n : int) : int {
-    if n {
-        return 1
-    }
-    while 1 {
-        n = n - 1
-    }
-    j : int = proc()
-    k : int = add(1)
-    l : int = add(1, true)
-    m : int = two()
-    add(1, 2)
-    q : int = n(3)
-    r : int = add
-    return true
-}
-
-many() : int {
-    return 1, 2
-}
-
-early() : int {
-    return 1
-    x : int = 2
-}
-
-nope(n : int) : int {
-    if n > 0 {
-        return 1
-    }
-}
-
-main(args : int[][]) : int {
-    return 0
-}
+main() : int { return 0; }

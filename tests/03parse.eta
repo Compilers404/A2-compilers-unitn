@@ -6,18 +6,14 @@ record Vec {
     z: bool
 }
 
-compute(p: Vec) : int, bool {
-    a: int, b = 1, 2
-    a, b
+compute(p: Vec) : int {
     v: int = p.x(1)
     w: int = p.1
     flag: bool = !;
     x: int = 1
         + 2
-    while x < 10
-        )
-    { a = 1; } a = 2
-    return a,;
+    { x = 1; } x = 2
+    return x
 }
 
 unclosed_fn() : int {

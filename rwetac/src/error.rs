@@ -1,17 +1,15 @@
-// Useful for error reporting
 use crate::parser::ParserError;
 use crate::resolver::ResolveError;
 use crate::source_map::SourceMap;
 use crate::token::LexicalError;
 use crate::typecheck::TypeError;
-use std::path::Path;
 use logos::Span;
-use std::{fmt, println};
 use std::fmt::Display;
-use std::write;
 use std::io::{self, IsTerminal};
+use std::path::Path;
+use std::write;
+use std::{fmt, println};
 
-//Not sure if we need it
 pub enum ErrorKind {
     Lexical(LexicalError),
     Parse(ParserError),
@@ -54,9 +52,9 @@ impl Display for ErrorKind {
     }
 }
 
-impl Diagnostic{
-    pub fn print_error_rendering(&self, source: &SourceMap, path: &Path){
-        let is_terminal = true;//io::stdout().is_terminal();
+impl Diagnostic {
+    pub fn print_error_rendering(&self, source: &SourceMap, path: &Path) {
+        let is_terminal = io::stdout().is_terminal();
 
         let (line, col) = source.get_span_location(self.kind.span());
 
@@ -65,17 +63,39 @@ impl Diagnostic{
             Severity::Warning => Self::warning("Warning".to_string(), is_terminal),
         };
 
-        println!( "{}: {}", severity_str, self.kind);
-        println!("{} {:?}: {}:{}", Self::blue_bold("-->".to_string(), is_terminal), path, line, col);
-        print!("{}", source.get_span_source(self.kind.span(), is_terminal, &self.severity));
+        println!("{}: {}", severity_str, self.kind);
+        println!(
+            "{} {:?}: {}:{}",
+            Self::blue_bold("-->".to_string(), is_terminal),
+            path,
+            line,
+            col
+        );
+        print!(
+            "{}",
+            source.get_span_source(self.kind.span(), is_terminal, &self.severity)
+        );
 
-        if let Some((span, msg)) = &self.secondary_span{
+        if let Some((span, msg)) = &self.secondary_span {
             let (line, col) = source.get_span_location(span);
-            println!("{} {} ({}:{})", Self::blue_bold("= note:".to_string(), is_terminal), msg, line, col);
-            print!("{}", source.get_span_source(span,is_terminal, &self.severity));
+            println!(
+                "{} {} ({}:{})",
+                Self::blue_bold("= note:".to_string(), is_terminal),
+                msg,
+                line,
+                col
+            );
+            print!(
+                "{}",
+                source.get_span_source(span, is_terminal, &self.severity)
+            );
         }
-        if let Some(sug)= &self.suggestion{
-            println!("{} {} ", Self::blue_bold("= help:".to_string(), is_terminal), sug);
+        if let Some(sug) = &self.suggestion {
+            println!(
+                "{} {} ",
+                Self::blue_bold("= help:".to_string(), is_terminal),
+                sug
+            );
         }
 
         println!()

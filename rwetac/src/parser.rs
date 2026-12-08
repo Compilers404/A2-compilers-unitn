@@ -178,6 +178,7 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// Records a [`ParserError`] as an error [`Diagnostic`] in `self.errors`.
     fn diagnostic_build(&mut self, e: ParserError) {
         self.errors.push(Diagnostic {
             severity: crate::error::Severity::Error,
@@ -241,6 +242,9 @@ impl<'a> Parser<'a> {
         Err(ParserError::UnexpectedToken(error_msg, tok, span))
     }
 
+    /// Consumes `closing` if present; otherwise emits an unclosed-delimiter
+    /// diagnostic with a secondary span at `open_span` and a help suggestion,
+    /// leaving the unexpected token unconsumed for caller recovery.
     fn expect_closing(
         &mut self,
         closing: Token,
@@ -323,6 +327,8 @@ impl<'a> Parser<'a> {
         self.parse_program()
     }
 
+    /// Parses all top-level declarations, collecting diagnostics and
+    /// synchronizing to the next declaration on error instead of aborting.
     pub fn parse_program(&mut self) -> Program {
         let mut decls = Vec::new();
 
@@ -378,6 +384,8 @@ impl<'a> Parser<'a> {
         })
     }
 
+    /// Synchronizes inside a record body by skipping to the next `;` (consumed)
+    /// or `}` (preserved for the caller).
     fn sync_members(&mut self) {
         while !self.is_eof() {
             match self.peek() {
@@ -410,6 +418,8 @@ impl<'a> Parser<'a> {
             .collect())
     }
 
+    /// Parses record members until `}`, recovering via [`Self::sync_members`]
+    /// so malformed fields do not discard subsequent ones.
     fn parse_members(&mut self) -> Vec<MemberDecl> {
         let mut members = Vec::new();
 
@@ -477,6 +487,8 @@ impl<'a> Parser<'a> {
         })
     }
 
+    /// Synchronizes inside a parameter list by skipping to `,` (consumed)
+    /// or `)` / `{` (preserved for the caller).
     fn sync_param(&mut self) {
         while !self.is_eof() {
             match self.peek() {
@@ -492,6 +504,8 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// Parses function parameters, recovering per parameter via [`Self::sync_param`]
+    /// so syntax errors do not drop the enclosing function declaration.
     fn parse_params(&mut self) -> Vec<(String, Type)> {
         let mut params = Vec::new();
         while !matches!(self.peek(), Token::RParen | Token::LBrace | Token::Eof) {
@@ -528,7 +542,8 @@ impl<'a> Parser<'a> {
         params
     }
 
-    // Only primary types (Used for array declarations)
+    /// Parses a primary type (`int`, `bool`, or record tag); records a diagnostic
+    /// and returns `Type::Error` on mismatch without consuming enclosing delimiters.
     fn parse_prim_type(&mut self) -> (Type, Span) {
         match self.peek() {
             Token::TInt => {
@@ -613,6 +628,8 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// Parses statements until `}` or EOF, rejecting stray `else` clauses and
+    /// recovering from statement errors via [`Self::sync_statement`].
     fn parse_block(&mut self) -> Vec<Statement> {
         let mut stmts = Vec::new();
         while *self.peek() != Token::RBrace && !self.is_eof() {
@@ -891,13 +908,19 @@ impl<'a> Parser<'a> {
         let span_end =
             self.expect_closing(Token::RParen, lparen_span, format!("call to '{}'", name));
         self.expect(Token::Semicolon)?;
-        let kind = StatementKind::Procedure { name, args, resolved: true };
+        let kind = StatementKind::Procedure {
+            name,
+            args,
+            resolved: true,
+        };
         Ok(Statement {
             kind,
             span: span_name.merge(&span_end),
         })
     }
 
+    /// Recovers from a failed branch or loop body by synchronizing to the next
+    /// statement boundary, recording the error, and returning an empty block.
     fn block_error_handling(&mut self, block: PResult<Statement>) -> Statement {
         match block {
             Ok(stmt) => stmt,
@@ -966,6 +989,8 @@ impl<'a> Parser<'a> {
         })
     }
 
+    /// Skips tokens until a binary operator or expression delimiter to recover
+    /// after a malformed primary or unary expression.
     fn sync_lhs_expression(&mut self) {
         while !self.is_eof() {
             if self.peek_binop().is_some() {
@@ -994,7 +1019,9 @@ impl<'a> Parser<'a> {
     ///
     /// `min_prec` is the minimum precedence level that the parsed expression must have.
     /// Callers start with `0` for a full expression; recursive calls pass `prec + 1`
-    /// to enforce left-to-right associativity.
+    /// to enforce left-to-right associativity. On a malformed operand, records a
+    /// diagnostic, synchronizes via [`Self::sync_lhs_expression`], and yields
+    /// `ExpressionKind::Error` so later passes can continue walking the AST.
     #[instrument(skip(self))]
     pub fn parse_expression(&mut self, min_prec: usize) -> Expression {
         debug!("Current Token : {}", self.peek());
@@ -1211,6 +1238,7 @@ impl<'a> Parser<'a> {
 
     /// Parses a primary (atomic) expression: literals, identifiers, parenthesized
     /// expressions, array literals (`{1, 2, 3}`), and string literals.
+    /// Leaves enclosing delimiter/statement tokens unconsumed on error for recovery.
     fn parse_primary(&mut self) -> PResult<Expression> {
         let (tok, span_tok) = match self.peek() {
             Token::Semicolon
