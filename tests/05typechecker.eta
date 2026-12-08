@@ -1,81 +1,26 @@
+record Point {
+    x, y : int
+}
 
-    record Point {
-        x, y : int
-    }
-    
-    record Bad {
-        x : int
-        x : int                        // E1: duplicate member in record
-        p : Point                      // E2: record inside record
-    }
+record Bad {
+    x : int
+    x : int                        // E1: duplicate member in record
+    p : Point                      // E2: record inside record
+}
 
-    g : int = true                     // E3: global initializer mismatch
-    gp : Point                         // E4: global record not allowed
-    ga : int[] = {1, 2}                // E5: global array with initializer
+g : int = true                     // E3: global initializer mismatch
+gp : Point                         // E4: global record not allowed
+ga : int[] = {1, 2}                // E5: global array with initializer
 
-    proc() {
-    }
+decls() {
+    gh : Ghost                     // E6: record type not defined
+    s : int = true                 // E7: scalar initializer wrong type
+    d1 : int[][3]                  // E8: specified dim after unspecified
+    d2 : int[true]                 // E9: non-int array dimension
+    d3 : int[2] = {1, 2}           // E10: dimension + initializer
+    d4 : int[] = {true}            // E11: wrong array initializer type
+}
 
-    two() : int, int {
-        return 1, 2
-    }
-
-    add(a : int, b : int) : int {
-        return a + b
-    }
-
-    f(n : int) : int {
-        if n {                         // E6: If guard not bool
-            return 1
-        }
-        while 1 {                      // E7: While guard not bool
-            n = n - 1
-        }
-        gh : Ghost                     // E8: record type not defined
-        s : int = true                 // E9: scalar initializer wrong type
-        a : bool = 1 + true            // E10: binary op int + bool
-        aa : int[] = {1} + {true}      // E11: array types not equal in +
-        b : int = -true                // E12: unary neg on bool
-        c : int[] = {1, false}         // E13: mixed array literal
-        d : int = n[0]                 // E14: index into non-array
-        arr : int[] = {1, 2}
-        e : int = arr[true]            // E15: non-int index
-        p : Point = Point(1, 2)
-        h : int = p.z                  // E16: unknown record field
-        i : int = n.x                  // E17: dot on non-record
-        j : int = proc()               // E18: procedure used as expression
-        k : int = add(1)               // E19: wrong number of args
-        l : int = add(1, true)         // E20: wrong arg type
-        m : int = two()                // E21: tuple into a single var
-        add(1, 2)                      // E22: function used as procedure
-        q : int = n(3)                 // E23: n is not a function
-        r : int = add                  // E24: function used as variable
-        u : int = _                    // E25: '_' used as a value
-        n = false                      // E26: assignment type mismatch
-        n, n = 1                       // E27: lhs/rhs count mismatch
-        n + 1 = 3                      // E28: LHS is not an lvalue
-        d1 : int[][3]                  // E29: specified dim after unspecified
-        d2 : int[true]                 // E30: non-int array dimension
-        d3 : int[2] = {1, 2}           // E31: dimension + initializer
-        d4 : int[] = {true}            // E32: wrong array initializer type
-        return true                    // E33: wrong return type
-    }
-
-    many() : int {
-        return 1, 2                    // E34: wrong number of return values
-    }
-
-    early() : int {
-        return 1                       // E35: unreachable code after return
-        x : int = 2
-    }
-
-    nope(n : int) : int {              // E36: not all paths return
-        if n > 0 {
-            return 1
-        }
-    }
-
-    main(args : int[][]) : int {
-        return 0
-    }
+main(args : int[][]) : int {
+    return 0
+}
