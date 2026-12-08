@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Assignment 2 - Diagnostics Comparison</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --fg: #1f2328;
+      --muted: #59636e;
+      --border: #d0d7de;
+      --code-bg: #f6f8fa;
+      --term-bg: #1a1b26;
+      --term-fg: #c0caf5;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      color: var(--fg);
+      background: var(--bg);
+      max-width: 960px;
+      margin: 2rem auto;
+      padding: 0 1.25rem;
+      line-height: 1.5;
+    }
+    header {
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 1rem;
+      margin-bottom: 2rem;
+    }
+    h1 { margin: 0 0 0.25rem; font-size: 1.75rem; }
+    h2 { margin: 0 0 0.4rem; font-size: 1.2rem; }
+    .subtitle, .desc { color: var(--muted); margin: 0 0 0.9rem; }
+    .case {
+      margin-bottom: 2.25rem;
+      padding-bottom: 1.75rem;
+      border-bottom: 1px solid var(--border);
+      break-inside: avoid;
+    }
+    .block { margin-bottom: 0.75rem; }
+    .label {
+      font-size: 0.78rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      margin-bottom: 0.25rem;
+    }
+    .label.before { color: #b45309; }
+    .label.after { color: #15803d; }
+    pre {
+      margin: 0;
+      padding: 0.75rem 0.9rem;
+      border-radius: 6px;
+      overflow-x: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.84rem;
+      line-height: 1.45;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    pre.code {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+    }
+    pre.term {
+      background: var(--term-bg);
+      color: var(--term-fg);
+    }
+    .ln {
+      color: #8b949e;
+      user-select: none;
+      margin-right: 0.6rem;
+    }
+    @media print {
+      body { max-width: none; margin: 0; padding: 0; }
+      pre.code, pre.term {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      .case { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1> Assignment 2: Better Diagnostics</h1>
+    <p class="subtitle">Before-and-after comparison across broken Eta programs.</p>
+  </header>
+  <main>
+    <section class="case">
+      <h2>1. <code>01parse.eta</code></h2>
+      <p class="desc">
+        This test focuses on non-blocking lexical errors (<code>$</code>) and delimiter/type/expression recovery: unclosed brackets, parentheses, and braces (in array types/dimensions, parameter lists, calls, subscripts, array literals, and an unclosed <code>record</code> at EOF) report the matching opening location without discarding the enclosing construct. It also tests missing parameter separators, missing types, and empty or malformed expressions (<code>x = ;</code>, <code>1 + * 2</code>).
+      </p>
+
+      <div class="block">
+        <div class="label">Source</div>
+        <pre class="code">{{01parse.eta:source}}</pre>
+      </div>
+
+      <div class="block">
+        <div class="label before">Before (class compiler)</div>
+        <pre class="term">{{01parse.eta:before}}</pre>
+      </div>
+
+      <div class="block">
+        <div class="label after">After (our compiler)</div>
+        <pre class="term">{{01parse.eta:after}}</pre>
+      </div>
+    </section>
+
+    <section class="case">
+      <h2>2. <code>02parse.eta</code></h2>
+      <p class="desc">
+        This test focuses on control-flow recovery inside <code>if</code>/<code>else</code> chains: an invalid <code>if</code> guard (<code>&lt; x</code>) becomes an <code>ExpressionKind::Error</code> node while keeping the <code>then</code> branch intact, an invalid <code>else</code> body (<code>1 &amp; 7</code>) is skipped via statement recovery, and a stray <code>else</code> without a matching <code>if</code> is reported while preserving the following block and <code>return</code> statement in the AST.
+      </p>
+
+      <div class="block">
+        <div class="label">Source</div>
+        <pre class="code">{{02parse.eta:source}}</pre>
+      </div>
+
+      <div class="block">
+        <div class="label before">Before (class compiler)</div>
+        <pre class="term">{{02parse.eta:before}}</pre>
+      </div>
+
+      <div class="block">
+        <div class="label after">After (our compiler)</div>
+        <pre class="term">{{02parse.eta:after}}</pre>
+      </div>
+    </section>
+
+    <section class="case">
+      <h2>3. <code>03parse.eta</code></h2>
+      <p class="desc">
+        This test covers declaration-level and statement-level recovery across remaining grammar constructs: invalid top-level declarations skipped with brace-depth tracking, malformed record members, ASI line-break continuation hints (<code>+ 2</code>, missing <code>=</code>), invalid postfix calls and field accesses (<code>p.x(1)</code>, <code>p.1</code>), missing unary/return operands, broken <code>while</code> bodies, missing semicolons after compound blocks, and an unclosed function body at EOF.
+      </p>
+
+      <div class="block">
+        <div class="label">Source</div>
+        <pre class="code">{{03parse.eta:source}}</pre>
+      </div>
+
+      <div class="block">
+        <div class="label before">Before (class compiler)</div>
+        <pre class="term">{{03parse.eta:before}}</pre>
+      </div>
+
+      <div class="block">
+        <div class="label after">After (our compiler)</div>
+        <pre class="term">{{03parse.eta:after}}</pre>
+      </div>
+    </section>
+
+    <section class="case">
+      <h2>4. <code>test_resolve.eta</code></h2>
+      <p class="desc">TODO: describe what error(s) this program tests.</p>
+
+      <div class="block">
+        <div class="label">Source</div>
+        <pre class="code">{{test_resolve.eta:source}}</pre>
+      </div>
+
+      <div class="block">
+        <div class="label before">Before (class compiler)</div>
+        <pre class="term">{{test_resolve.eta:before}}</pre>
+      </div>
+
+      <div class="block">
+        <div class="label after">After (our compiler)</div>
+        <pre class="term">{{test_resolve.eta:after}}</pre>
+      </div>
+    </section>
+
+  </main>
+</body>
+</html>

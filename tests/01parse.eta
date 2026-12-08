@@ -1,5 +1,4 @@
-+ 42
-
+$ 
 g: int[10
 
 record Point {
@@ -18,27 +17,14 @@ bad_param_sep(a: int b: bool, c: int[) : int {
 
 main() : int {
     arr: int[3] = {1, 2, 3}
-
     x: int = (1 + 2
-
     y: int = arr[0
-
     z: int = broken_params(1, 2
-
     bar(1, 2
-
     nums: int[] = {1, 2, 3
-
     missing_ty: = 10
-
     x = ;
-
-    else {
-        x = 99
-    }
-
     x = 1 + * 2
-
     return x
 }
 

@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Assignment 2 - Diagnostics Comparison</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --fg: #1f2328;
+      --muted: #59636e;
+      --border: #d0d7de;
+      --code-bg: #f6f8fa;
+      --term-bg: #1a1b26;
+      --term-fg: #c0caf5;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      color: var(--fg);
+      background: var(--bg);
+      max-width: 960px;
+      margin: 2rem auto;
+      padding: 0 1.25rem;
+      line-height: 1.5;
+    }
+    header {
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 1rem;
+      margin-bottom: 2rem;
+    }
+    h1 { margin: 0 0 0.25rem; font-size: 1.75rem; }
+    h2 { margin: 0 0 0.4rem; font-size: 1.2rem; }
+    .subtitle, .desc { color: var(--muted); margin: 0 0 0.9rem; }
+    .case {
+      margin-bottom: 2.25rem;
+      padding-bottom: 1.75rem;
+      border-bottom: 1px solid var(--border);
+      break-inside: avoid;
+    }
+    .block { margin-bottom: 0.75rem; }
+    .label {
+      font-size: 0.78rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      margin-bottom: 0.25rem;
+    }
+    .label.before { color: #b45309; }
+    .label.after { color: #15803d; }
+    pre {
+      margin: 0;
+      padding: 0.75rem 0.9rem;
+      border-radius: 6px;
+      overflow-x: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.84rem;
+      line-height: 1.45;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    pre.code {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+    }
+    pre.term {
+      background: var(--term-bg);
+      color: var(--term-fg);
+    }
+    .ln {
+      color: #8b949e;
+      user-select: none;
+      margin-right: 0.6rem;
+    }
+    @media print {
+      body { max-width: none; margin: 0; padding: 0; }
+      pre.code, pre.term {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      .case { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1> Compilers A2: Better Diagnostics</h1>
+    <p class="subtitle">Before-and-after comparison across broken Eta programs.</p>
+  </header>
+  <main>
+    <section class="case">
+      <h2>1. <code>01parse.eta</code></h2>
+      <p class="desc">This test focuses on delimiters mismatch: a block is not thrown away if the right brace is missing, and a list of parameters is not thrown away it the right parenthesis is missing.
+        <br>
+        In addition, the first line contains a Lexical Error, which is not blocking anymore.  
+      </p>
+
+      <div class="block">
+        <div class="label">Source</div>
+        <pre class="code"><span class="ln"> 1</span> $ 
+<span class="ln"> 2</span> g: int[10
+<span class="ln"> 3</span> 
+<span class="ln"> 4</span> record Point {
+<span class="ln"> 5</span>     x: int
+<span class="ln"> 6</span>     y: ;
+<span class="ln"> 7</span>     z: bool
+<span class="ln"> 8</span> }
+<span class="ln"> 9</span> 
+<span class="ln">10</span> broken_params(a: int, b: bool {
+<span class="ln">11</span>     return a
+<span class="ln">12</span> }
+<span class="ln">13</span> 
+<span class="ln">14</span> bad_param_sep(a: int b: bool, c: int[) : int {
+<span class="ln">15</span>     return a
+<span class="ln">16</span> }
+<span class="ln">17</span> 
+<span class="ln">18</span> main() : int {
+<span class="ln">19</span>     arr: int[3] = {1, 2, 3}
+<span class="ln">20</span>     x: int = (1 + 2
+<span class="ln">21</span>     y: int = arr[0
+<span class="ln">22</span>     z: int = broken_params(1, 2
+<span class="ln">23</span>     bar(1, 2
+<span class="ln">24</span>     nums: int[] = {1, 2, 3
+<span class="ln">25</span>     missing_ty: = 10
+<span class="ln">26</span>     x = ;
+<span class="ln">27</span>     x = 1 + * 2
+<span class="ln">28</span>     return x
+<span class="ln">29</span> }
+<span class="ln">30</span> 
+<span class="ln">31</span> record Unclosed {
+<span class="ln">32</span>     a: int
+<span class="ln">33</span>     b: bool</pre>
+      </div>
+
+      <div class="block">
+        <div class="label before">Before (class compiler)</div>
+        <pre class="term">(no errors)</pre>
+      </div>
+
+      <div class="block">
+        <div class="label after">After (our compiler)</div>
+        <pre class="term">Error (0..1): Invalid token
+Error (12..14): Unclosed array dimension of 'g' - expected ']', found ';'. Note the line break here was turned into a statement separator, so this `;` is not in the source. If this line was meant to continue the previous one, end the previous line with the operator or comma
+  = note (9..10): Unclosed delimiter for array dimension of 'g' opened here
+  = help: Add a matching ']'
+Error (47..48): Unexpected Token ';'! Expected a type
+Error (94..95): Unclosed parameter list of function 'broken_params' - expected ')', found '{'
+  = note (77..78): Unclosed delimiter for parameter list of function 'broken_params' opened here
+  = help: Add a matching ')'
+Error (133..134): Unexpected Token 'b'! Expected ',' or ')'
+Error (149..150): Unclosed array type - expected ']', found ')'
+  = note (148..149): Unclosed delimiter for array type opened here
+  = help: Add a matching ']'
+Error (237..238): Unclosed parenthesized expression - expected ')', found ';'. Note the line break here was turned into a statement separator, so this `;` is not in the source. If this line was meant to continue the previous one, end the previous line with the operator or comma
+  = note (231..232): Unclosed delimiter for parenthesized expression opened here
+  = help: Add a matching ')'
+Error (256..257): Unclosed array subscript - expected ']', found ';'. Note the line break here was turned into a statement separator, so this `;` is not in the source. If this line was meant to continue the previous one, end the previous line with the operator or comma
+  = note (254..255): Unclosed delimiter for array subscript opened here
+  = help: Add a matching ']'
+Error (288..289): Unclosed call to 'broken_params' - expected ')', found ';'. Note the line break here was turned into a statement separator, so this `;` is not in the source. If this line was meant to continue the previous one, end the previous line with the operator or comma
+  = note (283..284): Unclosed delimiter for call to 'broken_params' opened here
+  = help: Add a matching ')'
+Error (301..302): Unclosed call to 'bar' - expected ')', found ';'. Note the line break here was turned into a statement separator, so this `;` is not in the source. If this line was meant to continue the previous one, end the previous line with the operator or comma
+  = note (296..297): Unclosed delimiter for call to 'bar' opened here
+  = help: Add a matching ')'
+Error (328..329): Unclosed array literal - expected '}', found ';'. Note the line break here was turned into a statement separator, so this `;` is not in the source. If this line was meant to continue the previous one, end the previous line with the operator or comma
+  = note (320..321): Unclosed delimiter for array literal opened here
+  = help: Add a matching '}'
+Error (345..346): Unexpected Token '='! Expected a type
+Error (358..359): Unexpected Token ';'! Expected expression on right-hand side of assignment
+Error (372..373): Unexpected Token '*'! Primary Expression not possible!
+Error (433..433): Unclosed record 'Unclosed' - expected '}', found 'EOF'
+  = note (408..409): Unclosed delimiter for record 'Unclosed' opened here
+  = help: Add a matching '}'
+Error (433..433): Unexpected Token 'EOF'! Expected ';'
+Error (293..302): Procedure bar not declared!
+
+thread 'main' (24132) panicked at rwetac\src\types.rs:136:13:
+Internal Error: Function, Tuple, Unknown and Error types have no alignment
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace</pre>
+      </div>
+    </section>
+
+    <section class="case">
+      <h2>2. <code>02parse.eta</code></h2>
+      <p class="desc">
+        This test shows that even when part of a construct is broken, the surrounding statement structure and valid components are still preserved in the AST. For example, if an if condition is invalid, it is recorded as an ExpressionKind::Error node while both branches remain intact. Similarly, if a block contains a completely invalid statement, that statement is dropped from the AST while the remaining valid statements are kept.
+
+      </p>
+
+      <div class="block">
+        <div class="label">Source</div>
+        <pre class="code"><span class="ln"> 1</span> main() : int {
+<span class="ln"> 2</span>     x: int = 0;
+<span class="ln"> 3</span>     if &lt; x  {
+<span class="ln"> 4</span>         x = 3;
+<span class="ln"> 5</span>     }else
+<span class="ln"> 6</span>         1 &amp; 7 
+<span class="ln"> 7</span> 
+<span class="ln"> 8</span>     else{
+<span class="ln"> 9</span>         x = 3;
+<span class="ln">10</span>         x = x + 1;    
+<span class="ln">11</span>     }
+<span class="ln">12</span> 
+<span class="ln">13</span>     return 1;
+<span class="ln">14</span> }</pre>
+      </div>
+
+      <div class="block">
+        <div class="label before">Before (class compiler)</div>
+        <pre class="term">Error: Parsing failed at 3:8. Unexpected Token LessThan! Message: Primary Expression not possible!</pre>
+      </div>
+
+      <div class="block">
+        <div class="label after">After (our compiler)</div>
+        <pre class="term">Error (38..39): Unexpected Token '&lt;'! Primary Expression not possible!
+Error (84..86): Unexpected Token ';'! Expected '='. Note the line break here was turned into a statement separator, so this `;` is not in the source. If this line was meant to continue the previous one, end the previous line with the operator or comma
+Error (90..94): Unexpected Token 'else'! 'else' without a matching 'if'
+
+thread 'main' (24396) panicked at rwetac\src\typecheck.rs:851:38:
+not yet implemented
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace</pre>
+      </div>
+    </section>
+
+    <section class="case">
+      <h2>3. <code>test_resolve.eta</code></h2>
+      <p class="desc">TODO: describe what error(s) this program tests.</p>
+
+      <div class="block">
+        <div class="label">Source</div>
+        <pre class="code"><span class="ln"> 1</span> length(){
+<span class="ln"> 2</span>     a : int = 0
+<span class="ln"> 3</span> }
+<span class="ln"> 4</span> 
+<span class="ln"> 5</span> main(): int {
+<span class="ln"> 6</span>     x: int = 1
+<span class="ln"> 7</span>     x: int = 2
+<span class="ln"> 8</span>     y: int = 1
+<span class="ln"> 9</span>     return x
+<span class="ln">10</span> }</pre>
+      </div>
+
+      <div class="block">
+        <div class="label before">Before (class compiler)</div>
+        <pre class="term">Error: Resolving failed at 1:1. Function length was already defined</pre>
+      </div>
+
+      <div class="block">
+        <div class="label after">After (our compiler)</div>
+        <pre class="term">Error (0..6): Function length was already defined
+  = help: length is a build-in function and cannot be redeclared. Rename your length declaration
+Error (62..68): Duplicate Variable x found!
+  = note (47..53): x.1 was previously declared here
+  = help: Rename one of the declarations so names are unique</pre>
+      </div>
+    </section>
+
+  </main>
+</body>
+</html>

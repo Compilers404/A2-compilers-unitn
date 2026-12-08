@@ -76,7 +76,7 @@ impl fmt::Display for ParserError {
                 ..
             } => writeln!(
                 f,
-                "Unclosed {} — expected '{}', found '{}'{}",
+                "Unclosed {} - expected '{}', found '{}'{}",
                 context,
                 expected,
                 found,
